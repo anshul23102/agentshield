@@ -98,10 +98,21 @@ def test_the_whole_private_key_is_removed_not_just_its_header():
         assert "abcd1234" not in OutputGuard().scan(f"here:\n{text}").redacted_text
 
 
-def test_output_scan_is_fast_on_dense_matches():
-    started = time.perf_counter()
-    OutputGuard().scan("10.0.0.1 " * 11_000)
-    assert time.perf_counter() - started < 3.0
+def test_output_scan_time_grows_in_step_with_dense_matches():
+    # Compares two sizes instead of using a fixed limit, because CI machines and
+    # coverage tracking are several times slower. Four times the text should take
+    # about four times as long. A quadratic scan would take sixteen.
+    guard = OutputGuard()
+
+    def seconds(count):
+        started = time.perf_counter()
+        guard.scan("10.0.0.1 " * count)
+        return time.perf_counter() - started
+
+    seconds(500)  # warm up
+    small = min(seconds(2_750) for _ in range(3))
+    large = min(seconds(11_000) for _ in range(2))
+    assert large < small * 9
 
 
 # ── API ──────────────────────────────────────────────────────────────────────
