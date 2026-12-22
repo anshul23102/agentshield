@@ -71,8 +71,8 @@ async def test_spoofed_xff_headers_do_not_grant_a_fresh_rate_limit_bucket(monkey
     req2 = make_request(xff="2.2.2.2")  # different claimed IP, same underlying key
     req3 = make_request(xff="3.3.3.3")
 
-    check_rate_limit(req1, FakeKey())  # 1/2
-    check_rate_limit(req2, FakeKey())  # 2/2
+    await check_rate_limit(req1, FakeKey())  # 1/2
+    await check_rate_limit(req2, FakeKey())  # 2/2
     with pytest.raises(HTTPException) as exc_info:
-        check_rate_limit(req3, FakeKey())  # still the same identity - over budget
+        await check_rate_limit(req3, FakeKey())  # still the same identity - over budget
     assert exc_info.value.status_code == 429

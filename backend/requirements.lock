@@ -12,6 +12,7 @@ anyio==4.16.0
     # via
     #   fastapi
     #   httpx
+    #   httpx2
     #   openai
     #   starlette
     #   watchfiles
@@ -35,6 +36,7 @@ charset-normalizer==3.5.2
     # via requests
 click==8.5.1
     # via
+    #   huggingface-hub
     #   presidio-analyzer
     #   spacy
     #   uvicorn
@@ -63,24 +65,41 @@ en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_
     # via -r requirements.txt
 fastapi==0.162.7
     # via -r requirements.txt
-filelock==4.2.10
-    # via tldextract
+filelock==4.7.0
+    # via
+    #   -r requirements.txt
+    #   huggingface-hub
+    #   tldextract
+flatbuffers==26.12.11
+    # via onnxruntime
+fsspec==2026.9.0
+    # via huggingface-hub
 h11==0.16.0
     # via
     #   httpcore
+    #   httpcore2
     #   uvicorn
+hf-xet==1.8.2
+    # via huggingface-hub
 httpcore==1.0.9
     # via httpx
+httpcore2==2.18.1
+    # via httpx2
 httptools==0.9.0
     # via uvicorn
 httpx==0.28.1
     # via
     #   openai
     #   weasel
+httpx2==2.18.1
+    # via huggingface-hub
+huggingface-hub==2.8.0
+    # via tokenizers
 idna==3.20
     # via
     #   anyio
     #   httpx
+    #   httpx2
     #   requests
     #   tldextract
 jinja2==3.1.6
@@ -104,17 +123,23 @@ murmurhash==1.0.16
     #   thinc
 numpy==2.4.6
     # via
+    #   -r requirements.txt
     #   blis
+    #   onnxruntime
     #   presidio-analyzer
     #   spacy
     #   thinc
+onnxruntime==1.32.0
+    # via -r requirements.txt
 openai==1.55.3
     # via -r requirements.txt
 opentelemetry-api==1.45.2
     # via fastapi
 packaging==26.3
     # via
+    #   huggingface-hub
     #   limits
+    #   onnxruntime
     #   spacy
     #   thinc
     #   weasel
@@ -131,6 +156,8 @@ presidio-analyzer==2.2.366
     # via -r requirements.txt
 presidio-anonymizer==2.2.366
     # via -r requirements.txt
+protobuf==7.37.1
+    # via onnxruntime
 pycparser==3.12
     # via cffi
 pydantic==2.13.4
@@ -153,6 +180,7 @@ python-dotenv==1.2.4
     #   uvicorn
 pyyaml==6.0.3
     # via
+    #   huggingface-hub
     #   presidio-analyzer
     #   uvicorn
 redis==7.4.1
@@ -200,10 +228,17 @@ thinc==8.3.14
     # via spacy
 tldextract==5.4.0
     # via presidio-analyzer
+tokenizers==0.23.3
+    # via -r requirements.txt
 tqdm==4.70.1
     # via
+    #   huggingface-hub
     #   openai
     #   spacy
+truststore==0.10.5
+    # via
+    #   httpcore2
+    #   httpx2
 typer==0.29.1
     # via
     #   spacy
@@ -213,6 +248,8 @@ typing-extensions==4.16.0
     #   aiosqlite
     #   anyio
     #   fastapi
+    #   httpx2
+    #   huggingface-hub
     #   limits
     #   openai
     #   opentelemetry-api

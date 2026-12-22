@@ -1,0 +1,48 @@
+{
+ "full": {
+  "weights": [
+   0.5828,
+   0.6825,
+   0.0147,
+   0.0,
+   0.0103,
+   0.0337
+  ],
+  "bias": 0.9406,
+  "thresholds": {
+   "user": {
+    "review": -2.425,
+    "warn": 1.192,
+    "block": 2.571
+   },
+   "untrusted": {
+    "review": -2.923,
+    "warn": -0.63,
+    "block": 1.456
+   }
+  }
+ },
+ "fast_only": {
+  "weights": [
+   1.2067,
+   0.0,
+   0.0272,
+   0.0,
+   0.0066,
+   0.1016
+  ],
+  "bias": 1.3153,
+  "thresholds": {
+   "user": {
+    "review": -1.443,
+    "warn": 0.583,
+    "block": 1.673
+   },
+   "untrusted": {
+    "review": -2.046,
+    "warn": 0.252,
+    "block": 1.053
+   }
+  }
+ }
+}

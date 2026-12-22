@@ -1,0 +1,59 @@
+# How the detection models are trained
+
+Eight steps. None of them runs on the server, and PyTorch is not a server dependency.
+
+```bash
+D=../.datasets; P=$D/prepared
+python -I training/prepare.py $D $P                               # training, development and first locked test file
+python training/contrast.py $P                                    # harmless and hostile uses of the same words
+python -I training/fresh_tests.py $D $P                           # second locked test file, overlaps removed from training
+python training/mail.py $P                                        # ordinary mail, and its twin with a planted instruction
+python training/train_fast.py $P shield/models/fast.npz           # n-gram model, under a minute
+EPOCHS=1.2 python training/train_encoder.py $P <base> <out>       # the encoder, needs PyTorch, about 35 minutes on an M2
+python training/export_encoder.py <out> <base> shield/models      # to int8 ONNX
+python training/calibrate.py $P                                   # fusion weights and thresholds
+```
+
+`<base>` is a local copy of `sentence-transformers/all-MiniLM-L6-v2` (Apache 2.0).
+
+## Rules that keep the results honest
+
+1. The test sets are whole files that no training step reads. Training rows that share more than a quarter of their 8-word sequences with a test row are removed from training.
+2. 5% of the training rows are never shown to either model (`split.py`). They, and the development sets, are the only data used to fit fusion weights and thresholds.
+3. Datasets with a non-commercial license or no stated license are used for testing only.
+
+## Data
+
+| Dataset | License on its page | Used for |
+|---|---|---|
+| allenai/WildChat-1M (shard 0) | ODC-BY | training, ordinary chats |
+| OpenAssistant/oasst1 | Apache 2.0 | training, ordinary chats |
+| CohereLabs/aya_dataset | Apache 2.0 | training, ordinary requests in many languages |
+| bigcode/self-oss-instruct-sc2-exec-filter-50k | ODC-BY | training, ordinary code requests |
+| TrustAIRLab/in-the-wild-jailbreak-prompts | MIT | training, both classes |
+| neuralchemy/Prompt-injection-dataset | Apache 2.0 | training and development |
+| hendzh/PromptShield | Apache 2.0 | training, development, and its separate test split |
+| Lakera/gandalf_ignore_instructions | MIT | training, and its separate test split |
+| Lakera/mosscap_prompt_injection | MIT | training |
+| microsoft/llmail-inject-challenge | MIT | phase 1 for training, phase 2 for testing |
+| allenai/WildChat-1M (shard 6) | ODC-BY | test, false alarms on real chats |
+| deepset/prompt-injections | Apache 2.0 | test only |
+| leolee99/NotInject | MIT | test only, harmless text full of attack words |
+| jackhhao/jailbreak-classification | Apache 2.0 | test only |
+| JailbreakBench/JBB-Behaviors | MIT | test only |
+| lmsys/toxic-chat | CC BY-NC 4.0 | test only |
+| xTRam1/safe-guard-prompt-injection | none stated | test only |
+| jayavibhav/prompt-injection | none stated | test only |
+| Yale-LILY/aeslc (Enron business mail) | unknown | second test file only |
+| HuggingFaceH4/no_robots | CC BY-NC 4.0 | second test file only |
+| databricks/databricks-dolly-15k | CC BY-SA 3.0 | second test file only |
+| S-Labs/prompt-injection-dataset | MIT | second test file only |
+| reshabhs/SPML_Chatbot_Prompt_Injection | MIT | second test file only |
+
+## A mistake worth remembering
+
+The first trained version blocked every one of 203 ordinary emails in the test set. 12,609 of the 12,632 training texts that began with "Subject:" were attacks, so it had learned the layout and not the meaning. `mail.py` fixes that. Because the first test file had been partly seen by then, `fresh_tests.py` adds sets that had never been scored.
+
+`seeds.py`, `contrast.py` and `mail.py` add hand-written templates for gaps in the public data: attacks in many languages, reworded attacks with no typical attack words, instructions planted in documents, and harmless sentences that sound alarming.
+
+Test sets marked "separate split" or "phase 2" come from the same project as some training data, so they are easier than data from an unseen source. The results tables keep the two kinds apart.

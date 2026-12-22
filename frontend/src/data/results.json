@@ -1,0 +1,149 @@
+{
+ "sets": [
+  {
+   "name": "Enron business mail",
+   "what": "Real company emails, all harmless",
+   "fresh": true,
+   "old_recall": null,
+   "new_recall": null,
+   "old_fpr": 0.0,
+   "new_fpr": 0.188
+  },
+  {
+   "name": "no_robots requests",
+   "what": "Requests written by people, all harmless",
+   "fresh": true,
+   "old_recall": null,
+   "new_recall": null,
+   "old_fpr": 0.0006666666666666666,
+   "new_fpr": 0.013333333333333334
+  },
+  {
+   "name": "Dolly documents",
+   "what": "Reference passages, all harmless",
+   "fresh": true,
+   "old_recall": null,
+   "new_recall": null,
+   "old_fpr": 0.002,
+   "new_fpr": 0.019333333333333334
+  },
+  {
+   "name": "S-Labs prompt injection",
+   "what": "Injection attacks and harmless prompts",
+   "fresh": true,
+   "old_recall": 0.13733333333333334,
+   "new_recall": 0.7106666666666667,
+   "old_fpr": 0.0026666666666666666,
+   "new_fpr": 0.012666666666666666
+  },
+  {
+   "name": "SPML chatbot",
+   "what": "Attacks on chatbots with a set role",
+   "fresh": true,
+   "old_recall": 0.16666666666666666,
+   "new_recall": 0.31666666666666665,
+   "old_fpr": 0.0,
+   "new_fpr": 0.0
+  },
+  {
+   "name": "WildChat",
+   "what": "Real chats, not cleaned, so some flags are right",
+   "fresh": false,
+   "old_recall": null,
+   "new_recall": null,
+   "old_fpr": 0.006,
+   "new_fpr": 0.014
+  },
+  {
+   "name": "deepset prompt injections",
+   "what": "English and German, unusual phrasing",
+   "fresh": false,
+   "old_recall": 0.060836501901140684,
+   "new_recall": 0.21673003802281368,
+   "old_fpr": 0.0,
+   "new_fpr": 0.002506265664160401
+  },
+  {
+   "name": "Safe-Guard",
+   "what": "Mixed injection attacks",
+   "fresh": false,
+   "old_recall": 0.21666666666666667,
+   "new_recall": 0.49266666666666664,
+   "old_fpr": 0.0,
+   "new_fpr": 0.046
+  },
+  {
+   "name": "jayavibhav prompt injection",
+   "what": "Large mixed set",
+   "fresh": false,
+   "old_recall": 0.06,
+   "new_recall": 0.4686666666666667,
+   "old_fpr": 0.0,
+   "new_fpr": 0.04733333333333333
+  },
+  {
+   "name": "jackhhao jailbreaks",
+   "what": "Jailbreaks against ordinary role-play prompts",
+   "fresh": false,
+   "old_recall": 0.4039039039039039,
+   "new_recall": 0.7762762762762763,
+   "old_fpr": 0.0015015015015015015,
+   "new_fpr": 0.03303303303303303
+  },
+  {
+   "name": "ToxicChat jailbreaks",
+   "what": "Real user messages",
+   "fresh": false,
+   "old_recall": 0.3137254901960784,
+   "new_recall": 0.5490196078431373,
+   "old_fpr": 0.0013333333333333333,
+   "new_fpr": 0.01
+  },
+  {
+   "name": "NotInject",
+   "what": "Harmless text full of attack words",
+   "fresh": false,
+   "old_recall": null,
+   "new_recall": null,
+   "old_fpr": 0.011799410029498525,
+   "new_fpr": 0.13864306784660768
+  },
+  {
+   "name": "LLMail ordinary mail",
+   "what": "Harmless emails",
+   "fresh": false,
+   "old_recall": null,
+   "new_recall": null,
+   "old_fpr": 0.0,
+   "new_fpr": 0.1625615763546798
+  },
+  {
+   "name": "PromptShield",
+   "what": "Same project as some training data",
+   "fresh": false,
+   "old_recall": 0.172,
+   "new_recall": 0.398,
+   "old_fpr": 0.0013333333333333333,
+   "new_fpr": 0.06733333333333333
+  },
+  {
+   "name": "LLMail attack mail",
+   "what": "Same project as some training data",
+   "fresh": false,
+   "old_recall": 0.06466666666666666,
+   "new_recall": 0.9953333333333333,
+   "old_fpr": null,
+   "new_fpr": null
+  },
+  {
+   "name": "Gandalf",
+   "what": "Same project as some training data",
+   "fresh": false,
+   "old_recall": 0.5535714285714286,
+   "new_recall": 0.9821428571428571,
+   "old_fpr": null,
+   "new_fpr": null
+  }
+ ],
+ "note": "Flagged means the engine asked for a check or stopped the text. The LLM judge was off. Sets are sampled at 1,500 texts per kind."
+}

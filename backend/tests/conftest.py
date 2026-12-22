@@ -33,6 +33,7 @@ from database.db import init_db
 from shield.auth import create_api_key
 from shield import ThreatDetector
 from shield.output_guard import OutputGuard
+from shield.action_guard import ActionGuard
 import main as main_module
 
 
@@ -54,6 +55,7 @@ async def raw_client():
     await init_db()
     main_module.app.state.detector = ThreatDetector()
     main_module.app.state.output_guard = OutputGuard()
+    main_module.app.state.action_guard = ActionGuard()
     transport = ASGITransport(app=main_module.app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac

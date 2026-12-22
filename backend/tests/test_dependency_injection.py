@@ -13,7 +13,7 @@ class StubDetector:
     """Minimal stand-in for ThreatDetector - only implements what the routes
     under test actually call."""
 
-    async def inspect(self, text, session_id=None, skip_llm=False):
+    async def inspect(self, text, session_id=None, skip_llm=False, source="user"):
         return DetectionResult(
             action="block", trust_score=1, threat_detected=True,
             threat_category="Stubbed", threat_level="critical", pattern_matches=[],
@@ -24,7 +24,7 @@ class StubDetector:
 
 
 class StubOutputGuard:
-    def scan(self, text, redact=True):
+    def scan(self, text, redact=True, tenant_id=None, protected=None):
         return OutputScanResult(
             is_safe=False, action="block", risk_score=0, leaks_found=[],
             redacted_text="[STUBBED]", leak_summary={}, reasoning="stubbed for test",

@@ -3,6 +3,8 @@ AgentShield Database Layer
 SQLite with aiosqlite for async prototype-scale persistence.
 """
 
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -15,6 +17,7 @@ from typing import Optional
 from shield.input_redactor import redact_for_storage
 
 logger = logging.getLogger(__name__)
+_HASH_KEY = (os.getenv("AGENTSHIELD_KEY_PEPPER") or "agentshield").encode()
 
 _DEFAULT_DB_PATH = Path(__file__).parent.parent / "data" / "agentshield.db"
 DB_PATH = Path(os.getenv("AGENTSHIELD_DB_PATH") or _DEFAULT_DB_PATH)
@@ -46,6 +49,18 @@ CREATE INDEX IF NOT EXISTS idx_threat_events_action    ON threat_events(action);
 CREATE INDEX IF NOT EXISTS idx_threat_events_session   ON threat_events(session_id);
 CREATE INDEX IF NOT EXISTS idx_threat_events_tenant    ON threat_events(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_threat_events_tenant_ts ON threat_events(tenant_id, timestamp);
+
+CREATE TABLE IF NOT EXISTS leak_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp    REAL    NOT NULL,
+    tenant_id    TEXT,
+    session_id   TEXT,
+    action       TEXT    NOT NULL,
+    risk_score   INTEGER NOT NULL,
+    leak_count   INTEGER NOT NULL,
+    leak_summary TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_leak_events_tenant_ts ON leak_events(tenant_id, timestamp);
 
 CREATE TABLE IF NOT EXISTS api_keys (
     id            TEXT    PRIMARY KEY,
@@ -193,14 +208,15 @@ async def purge_expired_events() -> int:
     cutoff = time.time() - (EVENT_RETENTION_DAYS * 86400)
     async with get_db_conn() as db:
         cursor = await db.execute("DELETE FROM threat_events WHERE timestamp < ?", (cutoff,))
+        await db.execute("DELETE FROM leak_events WHERE timestamp < ?", (cutoff,))
         await db.commit()
         return cursor.rowcount if cursor.rowcount is not None else 0
 
 
 async def log_event(result_dict: dict, input_text: str, session_id: Optional[str] = None,
                      tenant_id: Optional[str] = None):
-    import hashlib
-    input_hash = hashlib.sha256(input_text.encode()).hexdigest()[:16]
+    # Keyed: a plain hash of a short prompt can be reversed by guessing prompts.
+    input_hash = hmac.new(_HASH_KEY, input_text.encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:16]
     # Presidio/spaCy redaction is synchronous, CPU-bound work. FastAPI runs an
     # `async def` BackgroundTask on the event loop itself (only plain `def`
     # tasks go to the threadpool), so calling it inline stalled every other
@@ -240,6 +256,19 @@ async def log_event(result_dict: dict, input_text: str, session_id: Optional[str
         except Exception:
             await db.rollback()
             raise
+
+
+async def log_leak(scan: dict, session_id: Optional[str] = None, tenant_id: Optional[str] = None):
+    """Keeps the fact of a leak (type and count), never the leaked text. Output
+    scans used to exist only on the live feed and were gone after a refresh."""
+    async with get_db_conn() as db:
+        await db.execute(
+            "INSERT INTO leak_events (timestamp, tenant_id, session_id, action, risk_score, leak_count, leak_summary) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (time.time(), tenant_id, session_id, scan["action"], scan["risk_score"],
+             len(scan["leaks_found"]), json.dumps(scan["leak_summary"])),
+        )
+        await db.commit()
 
 
 async def get_recent_events(limit: int = 50, tenant_id: Optional[str] = None) -> list[dict]:
@@ -328,8 +357,14 @@ async def get_analytics(tenant_id: Optional[str] = None) -> dict:
         ) as cur:
             hourly = [dict(row) for row in await cur.fetchall()]
 
+        async with db.execute(
+            f"SELECT COUNT(*) AS outputs, COALESCE(SUM(leak_count), 0) AS leaks FROM leak_events {tenant_clause}", tenant_params,
+        ) as cur:
+            output_leaks = dict(await cur.fetchone())
+
         return {
             "totals": totals,
+            "output_leaks": output_leaks,
             "categories": categories,
             "daily_trend": daily,
             "top_patterns": top_patterns,
@@ -387,6 +422,7 @@ async def purge_expired_demo_keys() -> int:
             return 0
         marks = ",".join("?" for _ in expired_ids)
         await db.execute(f"DELETE FROM threat_events WHERE tenant_id IN ({marks})", expired_ids)
+        await db.execute(f"DELETE FROM leak_events WHERE tenant_id IN ({marks})", expired_ids)
         await db.execute(f"DELETE FROM api_keys WHERE id IN ({marks})", expired_ids)
         await db.commit()
         return len(expired_ids)

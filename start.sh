@@ -5,21 +5,18 @@ set -e
 RESET='\033[0m'; BOLD='\033[1m'; CYAN='\033[0;36m'; GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'
 
 echo -e "${BOLD}${CYAN}"
-echo "   ┌─────────────────────────────────────┐"
-echo "   │   AgentShield  🛡️   v1.0.0          │"
-echo "   │   Agent Security Platform            │"
-echo "   └─────────────────────────────────────┘"
+echo "AgentShield 2.0"
 echo -e "${RESET}"
 
 # ── Backend ──────────────────────────────────────────────────────────────────
 echo -e "${CYAN}[1/4] Installing Python dependencies...${RESET}"
 cd backend
-python3 -m pip install -r requirements.txt -q
+python3 -m pip install -r requirements.lock -q
 
 if [ ! -f ".env" ]; then
   cp .env.example .env
-  echo -e "${YELLOW}  ⚠  Created backend/.env from template."
-  echo -e "     Add your GITHUB_TOKEN for LLM analysis (optional).${RESET}"
+  echo -e "${YELLOW}  Created backend/.env from template."
+  echo -e "     Add your GITHUB_TOKEN for the LLM judge (optional).${RESET}"
 fi
 source .env 2>/dev/null || true
 
@@ -35,7 +32,7 @@ cd ..
 # "AgentShield is running!" anyway. Give it a moment, then check it's real.
 sleep 1
 if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-  echo -e "${RED}  ✗  Backend process exited immediately. It likely crashed on startup - check the output above.${RESET}"
+  echo -e "${RED}  Backend process exited immediately. It likely crashed on startup - check the output above.${RESET}"
   exit 1
 fi
 
@@ -49,7 +46,7 @@ for i in $(seq 1 30); do
     break
   fi
   if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-    echo -e "${RED}  ✗  Backend process died while waiting for it to start up. Check the output above.${RESET}"
+    echo -e "${RED}  Backend process died while waiting for it to start up. Check the output above.${RESET}"
     exit 1
   fi
   sleep 0.5
@@ -69,7 +66,7 @@ BACKEND_PORT=${PORT:-8000}
 EOF
   echo -e "${GREEN}  ✓  Wired the local API key into frontend/.env.local${RESET}"
 else
-  echo -e "${YELLOW}  ⚠  Backend didn't report a bootstrap key in time - the dashboard may need one set manually.${RESET}"
+  echo -e "${YELLOW}  Backend didn't report a bootstrap key in time - the dashboard may need one set manually.${RESET}"
 fi
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
@@ -88,11 +85,11 @@ sleep 3
 # Same reasoning as the backend check above: confirm both backgrounded
 # processes are actually still alive before declaring success.
 if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-  echo -e "${RED}  ✗  Backend process is no longer running. Check the output above for what crashed it.${RESET}"
+  echo -e "${RED}  Backend process is no longer running. Check the output above for what crashed it.${RESET}"
   exit 1
 fi
 if ! kill -0 "$FRONTEND_PID" 2>/dev/null; then
-  echo -e "${RED}  ✗  Frontend process is no longer running. Check the output above for what crashed it.${RESET}"
+  echo -e "${RED}  Frontend process is no longer running. Check the output above for what crashed it.${RESET}"
   kill "$BACKEND_PID" 2>/dev/null
   exit 1
 fi

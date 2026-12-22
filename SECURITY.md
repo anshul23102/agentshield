@@ -29,7 +29,7 @@ the report is not disclosed publicly until a fix is available.
 ## Scope
 
 In scope:
-- The FastAPI backend (`backend/`), including the detection pipeline,
+- The FastAPI backend (`backend/`), including the detection engine, the action guard, the output guard,
   authentication, and multi-tenant data isolation.
 - The React dashboard (`frontend/`).
 - The Python SDK (`sdk/`).
@@ -88,6 +88,21 @@ What a demo key can do: inspect prompts, scan outputs and read analytics for its
 What it cannot do: reach any `/api/admin/*` route (those need a separate admin key), mint other keys, or exceed the shared hourly budget of LLM calls.
 
 Remaining abuse paths, accepted for a free demo: someone can mint keys up to the global rate (20 a minute) and the active-key cap (300) and so crowd out other visitors; real tenants with standard keys are not affected. Per-IP minting limits only apply when `AGENTSHIELD_TRUSTED_PROXY_COUNT` is set correctly, since behind a proxy every visitor otherwise shares one address. A CAPTCHA or proof-of-work step would be the next hardening.
+
+## Detection is one layer, not a guarantee
+
+A determined attacker who can try again and again will find a text that a detector misses. Do not give an agent a dangerous tool and rely on the text scan alone:
+
+- Pass `content_source` honestly. Anything the user did not type is `web`, `email`, `document` or `tool`.
+- Ask `POST /api/inspect/tool-call` before the agent sends, runs, deletes or pays, and respect `confirm` and `deny`.
+- Put a canary token (`POST /api/canary`) in your system prompt and scan every answer.
+- Treat a result marked `degraded` as unchecked by the LLM judge.
+
+A text that gets past the detector is worth reporting as an ordinary issue. A way around the action guard, tenant isolation, authentication or the output guard is a vulnerability.
+
+## What the server sends out
+
+Without a provider key the server makes no outside connection of its own. ONNX Runtime reports usage events to its maker by default, so AgentShield switches that off before loading it, and a test checks the switch. With a provider key, doubtful texts go to that provider after known secrets are masked.
 
 ## Production mode
 

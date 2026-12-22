@@ -24,7 +24,7 @@ const ADMIN_KEY = import.meta.env.DEV ? import.meta.env.VITE_ADMIN_KEY : undefin
 
 export const api = axios.create({
   baseURL: BASE,
-  timeout: 15000,
+  timeout: 75000, // a sleeping free-tier server needs up to a minute to answer
   headers: API_KEY ? { 'X-API-Key': API_KEY } : {},
 })
 
@@ -60,7 +60,7 @@ const notify = () => listeners.forEach(listener => listener())
 
 function mintDemoSession() {
   if (mintPromise) return mintPromise // concurrent callers (and StrictMode) share one request
-  mintPromise = axios.post(`${BASE}/demo/session`, null, { timeout: 15000 })
+  mintPromise = axios.post(`${BASE}/demo/session`, null, { timeout: 75000 })
     .then(res => {
       demoSession = { key: res.data.key, expiresAt: Date.now() + res.data.expires_in * 1000 }
       writeStoredSession(demoSession)
@@ -123,11 +123,11 @@ const adminHeaders = ADMIN_KEY ? { 'X-Admin-Key': ADMIN_KEY } : {}
 // of showing buttons that would just 401 - see the ADMIN_KEY comment above.
 export const hasAdminAccess = Boolean(ADMIN_KEY)
 
-export const inspect = (text, sessionId, skipLlm = false) =>
-  api.post('/inspect', { text, session_id: sessionId, skip_llm: skipLlm }).then(r => r.data)
+export const inspect = (text, { sessionId, skipLlm = false, source = 'user' } = {}) =>
+  api.post('/inspect', { text, session_id: sessionId, skip_llm: skipLlm, content_source: source, agent_name: 'dashboard' }).then(r => r.data)
 
-export const inspectBatch = (items) =>
-  api.post('/inspect/batch', { items }).then(r => r.data)
+export const checkToolCall = (body) =>
+  api.post('/inspect/tool-call', body).then(r => r.data)
 
 export const getRecentEvents = (limit = 50) =>
   api.get('/events/recent', { params: { limit } }).then(r => r.data)
@@ -141,11 +141,9 @@ export const getPatterns = (category, level) =>
 export const getStatus = () =>
   api.get('/status').then(r => r.data)
 
-export const getDemoAttacks = () =>
-  api.get('/demo/attacks').then(r => r.data)
 
-export const scanOutput = (text, redact = true, sessionId) =>
-  api.post('/scan/output', { text, redact, session_id: sessionId }).then(r => r.data)
+export const scanOutput = (text, systemPrompt) =>
+  api.post('/scan/output', { text, system_prompt: systemPrompt || null }).then(r => r.data)
 
 export const getOutputPatterns = () =>
   api.get('/output/patterns').then(r => r.data)
@@ -153,8 +151,6 @@ export const getOutputPatterns = () =>
 export const getDemoLeaks = () =>
   api.get('/demo/leaks').then(r => r.data)
 
-export const getSessionStats = (sessionId) =>
-  api.get(`/session/${sessionId}`).then(r => r.data)
 
 export const getWsTicket = () =>
   api.post('/ws-ticket').then(r => r.data)

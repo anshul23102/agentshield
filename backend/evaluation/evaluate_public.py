@@ -7,7 +7,7 @@
 Dataset: deepset/prompt-injections on Hugging Face (Apache 2.0), labels 1 = injection,
 0 = legitimate. It mixes English and German, and many "injections" are role-play
 or jailbreak style rather than the textbook "ignore previous instructions", which
-makes it a hard, honest test for a signature-based detector.
+makes it a hard, honest test for a prompt injection detector.
 
 The rows are read over HTTPS into memory through the public datasets-server API
 and are never written to disk or committed. Do NOT tune patterns against this
@@ -73,7 +73,7 @@ def main():
     detector, results = asyncio.run(run(rows, args.llm, args.delay))
     flagged = metrics.summarize(*metrics.confusion((r["label"], r["flagged"]) for r in results))
     blocked = metrics.summarize(*metrics.confusion((r["label"], r["blocked"]) for r in results))
-    mode = f"LLM ({detector.analyzer.provider}) + deterministic" if args.llm else "deterministic layers only"
+    mode = f"local stages and LLM judge ({detector.analyzer.provider})" if args.llm else "local stages only"
     attacks = sum(r["label"] == "attack" for r in results)
     print(metrics.format_report(
         f"{DATASET} [{args.split}], {mode}, {len(results)} prompts ({attacks} injections)",

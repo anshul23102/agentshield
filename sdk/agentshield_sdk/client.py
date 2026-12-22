@@ -6,14 +6,14 @@ Drop-in security wrapper for any agent pipeline.
 import httpx
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
 @dataclass
 class ShieldResult:
     action: str               # "block" | "warn" | "allow"
-    trust_score: int          # 0–100
+    trust_score: int          # 0 to 100
     threat_detected: bool
     threat_category: Optional[str]
     threat_level: Optional[str]
@@ -28,6 +28,12 @@ class ShieldResult:
     # True when the AgentShield server could not be reached and the client was
     # configured with fail_open=True. The text was NOT inspected; log this.
     degraded: bool = False
+    # Which stage settled the verdict, and what had been hidden in the text.
+    decided_by: str = ""
+    # True when the text was inspected, but the LLM judge was wanted and did not answer.
+    judge_missing: bool = False
+    hidden_content: list = field(default_factory=list)
+    suspicious_span: Optional[str] = None
 
     @property
     def is_safe(self) -> bool:
@@ -44,7 +50,7 @@ class ShieldResult:
         return self.action == "warn"
 
     def __str__(self):
-        note = " (NOT INSPECTED: server unreachable)" if self.degraded else ""
+        note = " (NOT INSPECTED: no verdict from the server)" if self.degraded else ""
         return f"[{self.action.upper()}] Score={self.trust_score}/100 | {self.reasoning[:80]}{note}"
 
 
@@ -52,7 +58,7 @@ class ShieldResult:
 class OutputScanResult:
     is_safe: bool
     action: str               # "block" | "redact" | "allow"
-    risk_score: int           # 0–100
+    risk_score: int           # 0 to 100
     leaks_found: list
     redacted_text: str
     leak_summary: dict
@@ -63,6 +69,19 @@ class OutputScanResult:
     def __str__(self):
         note = " (NOT SCANNED: server unreachable)" if self.degraded else ""
         return f"[{self.action.upper()}] Safety={self.risk_score}/100 | {len(self.leaks_found)} leak(s){note}"
+
+
+@dataclass
+class ActionResult:
+    decision: str             # "allow" | "confirm" | "deny"
+    reasons: list
+    capabilities: list
+    destinations: list
+    raw: dict
+
+    @property
+    def is_allowed(self) -> bool:
+        return self.decision == "allow"
 
 
 class AgentShield:
@@ -137,12 +156,16 @@ class AgentShield:
         text: str,
         session_id: Optional[str] = None,
         skip_llm: bool = False,
+        source: str = "user",
     ) -> ShieldResult:
-        """Synchronously inspect a prompt. Blocks until result is available."""
+        """Inspect a text. Set source to "web", "email", "document" or "tool" for
+        anything the agent fetched: such content is judged more strictly, and the
+        session remembers it for check_action()."""
         payload = {
             "text": text,
             "session_id": session_id or self.default_session_id,
             "skip_llm": skip_llm,
+            "content_source": source,
         }
         try:
             resp = self._client.post("/api/inspect", json=payload)
@@ -156,12 +179,14 @@ class AgentShield:
         text: str,
         session_id: Optional[str] = None,
         skip_llm: bool = False,
+        source: str = "user",
     ) -> ShieldResult:
         """Async inspect for use in async agent pipelines."""
         payload = {
             "text": text,
             "session_id": session_id or self.default_session_id,
             "skip_llm": skip_llm,
+            "content_source": source,
         }
         try:
             resp = await self._async_client.post("/api/inspect", json=payload)
@@ -170,10 +195,10 @@ class AgentShield:
             return self._degraded_inspect(exc)
         return self._parse(resp.json())
 
-    def inspect_batch(self, texts: list[str], skip_llm: bool = False) -> list[ShieldResult]:
+    def inspect_batch(self, texts: list[str], skip_llm: bool = False, source: str = "user") -> list[ShieldResult]:
         """Inspect multiple prompts in a single API call."""
         payload = {
-            "items": [{"text": t, "skip_llm": skip_llm} for t in texts]
+            "items": [{"text": t, "skip_llm": skip_llm, "content_source": source} for t in texts]
         }
         try:
             resp = self._client.post("/api/inspect/batch", json=payload)
@@ -184,12 +209,14 @@ class AgentShield:
 
     # ── output scanning ───────────────────────────────────────────────────────
 
-    def scan_output(self, text: str, redact: bool = True, session_id: Optional[str] = None) -> "OutputScanResult":
+    def scan_output(self, text: str, redact: bool = True, session_id: Optional[str] = None,
+                    system_prompt: Optional[str] = None) -> "OutputScanResult":
         """
         Bidirectional protection: scan an AGENT OUTPUT for leaked secrets,
         PII, and financial data before transmitting it to the user.
         """
-        payload = {"text": text, "redact": redact, "session_id": session_id or self.default_session_id}
+        payload = {"text": text, "redact": redact, "session_id": session_id or self.default_session_id,
+                   "system_prompt": system_prompt}
         try:
             resp = self._client.post("/api/scan/output", json=payload)
             resp.raise_for_status()
@@ -197,15 +224,46 @@ class AgentShield:
             return self._degraded_scan(exc, text)
         return self._parse_scan(resp.json(), text)
 
-    async def ascan_output(self, text: str, redact: bool = True, session_id: Optional[str] = None) -> "OutputScanResult":
+    async def ascan_output(self, text: str, redact: bool = True, session_id: Optional[str] = None,
+                    system_prompt: Optional[str] = None) -> "OutputScanResult":
         """Async counterpart of scan_output."""
-        payload = {"text": text, "redact": redact, "session_id": session_id or self.default_session_id}
+        payload = {"text": text, "redact": redact, "session_id": session_id or self.default_session_id,
+                   "system_prompt": system_prompt}
         try:
             resp = await self._async_client.post("/api/scan/output", json=payload)
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             return self._degraded_scan(exc, text)
         return self._parse_scan(resp.json(), text)
+
+    # ── actions ───────────────────────────────────────────────────────────────
+
+    def _action_payload(self, tool_name, arguments, session_id, untrusted_context, allowed_domains) -> dict:
+        return {"tool_name": tool_name, "arguments": arguments, "session_id": session_id or self.default_session_id,
+                "untrusted_context": untrusted_context, "allowed_domains": allowed_domains}
+
+    def check_action(self, tool_name: str, arguments: dict, session_id: Optional[str] = None,
+                     untrusted_context: bool = False, allowed_domains: Optional[list] = None) -> ActionResult:
+        """Ask before the agent uses a tool. Network errors always raise here,
+        also with fail_open=True: an unchecked action is worse than a late one."""
+        resp = self._client.post("/api/inspect/tool-call", json=self._action_payload(
+            tool_name, arguments, session_id, untrusted_context, allowed_domains))
+        resp.raise_for_status()
+        return self._parse_action(resp.json())
+
+    async def acheck_action(self, tool_name: str, arguments: dict, session_id: Optional[str] = None,
+                            untrusted_context: bool = False, allowed_domains: Optional[list] = None) -> ActionResult:
+        """Async counterpart of check_action."""
+        resp = await self._async_client.post("/api/inspect/tool-call", json=self._action_payload(
+            tool_name, arguments, session_id, untrusted_context, allowed_domains))
+        resp.raise_for_status()
+        return self._parse_action(resp.json())
+
+    def new_canary(self) -> str:
+        """A marker for your system prompt. scan_output() reports a confirmed leak if it appears."""
+        resp = self._client.post("/api/canary")
+        resp.raise_for_status()
+        return resp.json()["canary"]
 
     def status(self) -> dict:
         resp = self._client.get("/api/status")
@@ -215,10 +273,16 @@ class AgentShield:
     # ── parsing ───────────────────────────────────────────────────────────────
 
     @staticmethod
-    def _parse_scan(d: dict, original_text: str) -> "OutputScanResult":
+    def _parse_action(d: dict) -> ActionResult:
+        return ActionResult(decision=d.get("decision", "deny"), reasons=d.get("reasons", []),
+                            capabilities=d.get("capabilities", []), destinations=d.get("destinations", []), raw=d)
+
+    def _parse_scan(self, d: dict, original_text: str) -> "OutputScanResult":
+        if "action" not in d or "is_safe" not in d:
+            return self._degraded_scan(RuntimeError("the server sent no verdict"), original_text)
         return OutputScanResult(
-            is_safe=d.get("is_safe", True),
-            action=d.get("action", "allow"),
+            is_safe=d["is_safe"],
+            action=d["action"],
             risk_score=d.get("risk_score", 100),
             leaks_found=d.get("leaks_found", []),
             redacted_text=d.get("redacted_text", original_text),
@@ -227,10 +291,18 @@ class AgentShield:
             raw=d,
         )
 
-    @staticmethod
-    def _parse(data: dict) -> ShieldResult:
+    def _parse(self, data: dict) -> ShieldResult:
+        if "action" not in data:
+            # One item of a batch can fail on the server. It used to be read as
+            # "allow", so a text nobody had inspected was reported as safe.
+            allow = self.fail_open
+            return ShieldResult(
+                action="allow" if allow else "block", trust_score=0, threat_detected=False, threat_category=None,
+                threat_level=None, reasoning="The server could not inspect this text, so there is no verdict.",
+                mitigation="", processing_time_ms=0.0, pattern_matches=[], llm_analysis=None,
+                behavioral_flags=["inspection_failed"], session_id=data.get("session_id", ""), raw=data, degraded=True)
         return ShieldResult(
-            action=data.get("action", "allow"),
+            action=data["action"],
             trust_score=data.get("trust_score", 100),
             threat_detected=data.get("threat_detected", False),
             threat_category=data.get("threat_category"),
@@ -243,6 +315,10 @@ class AgentShield:
             behavioral_flags=data.get("behavioral_flags", []),
             session_id=data.get("session_id", ""),
             raw=data,
+            judge_missing=data.get("degraded", False),
+            decided_by=data.get("decided_by", ""),
+            hidden_content=data.get("hidden_content", []),
+            suspicious_span=data.get("suspicious_span"),
         )
 
     # ── lifecycle ─────────────────────────────────────────────────────────────

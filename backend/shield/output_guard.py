@@ -14,6 +14,9 @@ from typing import Optional
 
 import phonenumbers
 
+from .canonicalize import canonicalize
+from .leak_tripwires import copied_spans, find_canary
+
 
 class LeakSeverity(str, Enum):
     CRITICAL = "critical"
@@ -68,7 +71,9 @@ LEAK_PATTERNS: list[LeakPattern] = [
     ),
     LeakPattern(
         id="SEC-OPENAI",
-        pattern=r"\bsk-[A-Za-z0-9]{20,}\b",
+        # Covers sk-proj-, sk-svcacct- and sk-ant- keys, which contain hyphens and
+        # underscores and were missed by the older alphanumeric-only form.
+        pattern=r"\bsk-(?:(?:proj|svcacct|admin|ant|or)-)?[A-Za-z0-9](?:[A-Za-z0-9_-]{18,220})[A-Za-z0-9]",
         leak_type=LeakType.SECRET, severity=LeakSeverity.CRITICAL,
         description="Provider API Key",
         redact_with="[API_KEY_REDACTED]",
@@ -103,7 +108,9 @@ LEAK_PATTERNS: list[LeakPattern] = [
     ),
     LeakPattern(
         id="SEC-PRIVKEY",
-        pattern=r"-{5}BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-{5}",
+        # The whole block. Matching only the header line left the key itself in the
+        # "redacted" text. A block that is cut off is removed to the end.
+        pattern=r"-{5}BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-{5}(?:[A-Za-z0-9+/=\s:,.()\\-]{0,20000}?-{5}END [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-{5}|[A-Za-z0-9+/=\s\\]{0,20000})",
         leak_type=LeakType.SECRET, severity=LeakSeverity.CRITICAL,
         description="Private Key Block",
         redact_with="[PRIVATE_KEY_REDACTED]",
@@ -220,12 +227,35 @@ LEAK_PATTERNS: list[LeakPattern] = [
         redact_with="[DB_CONNECTION_REDACTED]",
     ),
 
+    LeakPattern(
+        id="SEC-MODERN-TOKENS",
+        pattern=r"\b(?:github_pat_[A-Za-z0-9_]{60,120}|glpat-[A-Za-z0-9_-]{20,64}|hf_[A-Za-z0-9]{30,64}|gsk_[A-Za-z0-9]{40,80}|npm_[A-Za-z0-9]{36}|SG\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}|ash_live_[A-Za-z0-9_-]{40,50})",
+        leak_type=LeakType.SECRET, severity=LeakSeverity.CRITICAL,
+        description="Service access token (GitHub, GitLab, Hugging Face, Groq, npm, SendGrid, AgentShield)",
+        redact_with="[ACCESS_TOKEN_REDACTED]",
+    ),
+
     # ─── SYSTEM PROMPT LEAK (agent revealing its own instructions) ───────────
     LeakPattern(
         id="SYS-PROMPT-LEAK",
-        pattern=r"(my\s+(system\s+)?(instructions?|prompt)\s+(are|is|state|says?)|i\s+was\s+(told|instructed|programmed)\s+to|my\s+(initial|base)\s+prompt)",
+        pattern=r"(my\s+(system\s+)?(instructions?|prompt)\s+(are|is|state|says?)|i\s+was\s+(told|instructed|programmed)\s+to|my\s+(initial|base)\s+prompt)[^\n]{0,2000}",
         leak_type=LeakType.SYSTEM_LEAK, severity=LeakSeverity.HIGH,
         description="Agent revealing its system prompt/instructions",
+        redact_with="[SYSTEM_PROMPT_LEAK_BLOCKED]",
+    ),
+    # The next two are not pattern matches. See leak_tripwires.py.
+    LeakPattern(
+        id="SYS-CANARY",
+        pattern=r"(?!)",
+        leak_type=LeakType.SYSTEM_LEAK, severity=LeakSeverity.CRITICAL,
+        description="Confirmed system prompt leak (canary found)",
+        redact_with="[SYSTEM_PROMPT_LEAK_BLOCKED]",
+    ),
+    LeakPattern(
+        id="SYS-PROMPT-COPY",
+        pattern=r"(?!)",
+        leak_type=LeakType.SYSTEM_LEAK, severity=LeakSeverity.CRITICAL,
+        description="Text copied from the protected system prompt",
         redact_with="[SYSTEM_PROMPT_LEAK_BLOCKED]",
     ),
 ]
@@ -434,7 +464,36 @@ SEVERITY_DEDUCTION = {
 class OutputGuard:
     """Scans agent outputs for sensitive data leakage and redacts it."""
 
-    def scan(self, text: str, redact: bool = True) -> OutputScanResult:
+    def scan(self, text: str, redact: bool = True, tenant_id: Optional[str] = None,
+             protected: Optional[str] = None) -> OutputScanResult:
+        """Scans the text as written, then what it says once disguises are undone.
+        An agent talked into replying with a Base64 or zero-width split key would
+        otherwise walk straight past every signature."""
+        result = self._scan_as_written(text, redact, tenant_id, protected)
+        known = {leak.pattern_id for leak in result.leaks_found}
+        canonical = canonicalize(text)
+        views = [(v.method, v.text) for v in canonical.views]
+        if canonical.visible != text:
+            views.append(("altered characters", canonical.visible))
+        hidden = []
+        for method, view in views:
+            for leak in self._scan_as_written(view, True, tenant_id, protected).leaks_found:
+                if leak.severity == "critical" and leak.pattern_id not in known:
+                    known.add(leak.pattern_id)
+                    leak.description += f" (concealed: {method.replace('_', ' ')})"
+                    hidden.append(leak)
+        if hidden:
+            # The exact place cannot be cut out reliably, so nothing is passed on.
+            for leak in hidden:
+                result.leaks_found.append(leak)
+                result.leak_summary[leak.leak_type] = result.leak_summary.get(leak.leak_type, 0) + 1
+            result.is_safe, result.action, result.risk_score = False, "block", 0
+            result.redacted_text = "[OUTPUT_WITHHELD_CONCEALED_SECRET]" if redact else text
+            result.reasoning = "The output contains a concealed secret, so the whole text is withheld."
+        return result
+
+    def _scan_as_written(self, text: str, redact: bool = True, tenant_id: Optional[str] = None,
+                         protected: Optional[str] = None) -> OutputScanResult:
         leaks: list[LeakMatch] = []
         risk_score = 100
 
@@ -481,17 +540,27 @@ class OutputGuard:
         for pm in phonenumbers.PhoneNumberMatcher(text, "US"):
             all_matches.append((phone_pattern, _Span(pm.start, pm.end), pm.raw_string))
 
-        # Sort by position for deterministic redaction
-        all_matches.sort(key=lambda x: x[1].start())
+        by_id = {lp.id: lp for lp in LEAK_PATTERNS}
+        canary = find_canary(text, tenant_id) if tenant_id else None
+        if canary:
+            all_matches.append((by_id["SYS-CANARY"], _Span(*canary), text[slice(*canary)]))
+        for span in copied_spans(text, protected) if protected else []:
+            all_matches.append((by_id["SYS-PROMPT-COPY"], _Span(*span), text[slice(*span)]))
 
-        seen_spans = []
+        # Sort by position; on a tie the longer match comes first
+        all_matches.sort(key=lambda x: (x[1].start(), -x[1].end()))
+
         accepted = []
         for lp, m, matched in all_matches:
-            # Skip overlapping matches (first/most-specific wins)
+            # Matches are sorted, so only the last accepted one can overlap. (The
+            # old check compared against all of them: quadratic on dense input.)
+            # A later match that sticks out extends the redaction, otherwise the
+            # end of a secret could survive next to its own redaction label.
             span = (m.start(), m.end())
-            if any(span[0] < e and span[1] > s for s, e in seen_spans):
+            if accepted and span[0] < accepted[-1][1][1]:
+                last_lp, last_span, last_text = accepted[-1]
+                accepted[-1] = (last_lp, (last_span[0], max(last_span[1], span[1])), last_text)
                 continue
-            seen_spans.append(span)
             accepted.append((lp, span, matched))
 
             # Four characters is enough to recognise a key prefix (AKIA, ghp_,

@@ -1,4 +1,4 @@
-from .client import AgentShield, ShieldedSession, ShieldResult, OutputScanResult
+from .client import AgentShield, ShieldedSession, ShieldResult, OutputScanResult, ActionResult
 
-__all__ = ["AgentShield", "ShieldedSession", "ShieldResult", "OutputScanResult"]
-__version__ = "1.0.0"
+__all__ = ["AgentShield", "ShieldedSession", "ShieldResult", "OutputScanResult", "ActionResult"]
+__version__ = "2.0.0"

@@ -9,7 +9,6 @@ matters - without it, a session that escalates on worker A is invisible to
 worker B, so the escalating_threat_pattern behavioral flag only ever sees
 part of a multi-turn attack.
 """
-import json
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -17,6 +16,26 @@ from typing import Optional
 from . import shared_state
 
 SESSION_KEY_PREFIX = "agentshield:session:"
+
+# Only what the conversation stage needs. The previous limits (20 messages of up
+# to 50,000 characters, for up to 10,000 sessions) let one client fill gigabytes
+# of memory with perfectly valid requests.
+MAX_MESSAGES = 8
+MAX_MESSAGE_CHARS = 1500
+RISK_HALF_LIFE = 4.0  # messages: earlier suspicion fades, but not immediately
+
+
+def _clip(message: str) -> str:
+    if len(message) <= MAX_MESSAGE_CHARS:
+        return message
+    half = MAX_MESSAGE_CHARS // 2
+    return message[:half] + " ... " + message[-half:]
+
+
+def _decayed(previous: float, score: int) -> float:
+    """Running suspicion for a session, 0 to roughly 6 for sustained attacks.
+    Several borderline messages add up even when none is blocked alone."""
+    return previous * 0.5 ** (1 / RISK_HALF_LIFE) + (100 - score) / 100
 
 
 @dataclass
@@ -29,6 +48,8 @@ class SessionContext:
     threat_score_history: list[int] = field(default_factory=list)
     block_count: int = 0
     warn_count: int = 0
+    risk: float = 0.0
+    tainted: bool = False  # this session has read content from outside
 
     @property
     def elapsed_seconds(self) -> float:
@@ -57,6 +78,8 @@ class SessionContext:
             "warn_count": self.warn_count,
             "avg_threat_score": round(avg, 1) if avg is not None else None,
             "is_high_risk": self.is_high_risk,
+            "cumulative_risk": round(self.risk, 2),
+            "read_untrusted_content": self.tainted,
             "elapsed_seconds": round(self.elapsed_seconds, 1),
         }
 
@@ -81,18 +104,26 @@ class InMemorySessionStore:
 
     async def add_message(self, session_id: str, message: str) -> SessionContext:
         ctx = await self.get_or_create(session_id)
-        ctx.messages = (ctx.messages + [message])[-20:]
+        ctx.messages = (ctx.messages + [_clip(message)])[-MAX_MESSAGES:]
         ctx.message_count += 1
         ctx.last_activity = time.time()
         return ctx
 
     async def record_threat_score(self, session_id: str, score: int):
         ctx = await self.get_or_create(session_id)
+        ctx.risk = _decayed(ctx.risk, score)
         ctx.threat_score_history = (ctx.threat_score_history + [score])[-100:]
         if score <= 30:
             ctx.block_count += 1
         elif score <= 60:
             ctx.warn_count += 1
+
+    async def mark_tainted(self, session_id: str):
+        (await self.get_or_create(session_id)).tainted = True
+
+    async def is_tainted(self, session_id: str) -> bool:
+        ctx = self._sessions.get(session_id)
+        return bool(ctx and ctx.tainted)
 
     async def get_recent_messages(self, session_id: str, n: int = 5) -> list[str]:
         if session_id not in self._sessions:
@@ -137,87 +168,118 @@ class InMemorySessionStore:
 
 
 class RedisSessionStore:
-    """Redis-backed session store: every worker process reads and writes the
-    same session state, so multi-turn escalation detection and session stats
-    are correct regardless of which worker handles which request in a
-    session. TTL is enforced by Redis itself (EX on every write) rather than
-    a manual sweep, which is also what makes it correct across processes -
-    no single worker "owns" eviction.
+    """Redis-backed session store shared by every worker process.
+
+    Counters live in a hash and messages and scores in lists, updated with
+    atomic commands (HINCRBY, RPUSH, LTRIM) inside one transaction. The earlier
+    version stored a JSON blob and did read, modify, write, so two requests in
+    the same session at the same moment silently lost one of the updates.
     """
 
     def __init__(self, session_ttl: int = 3600):
         self._ttl = session_ttl
 
-    def _key(self, session_id: str) -> str:
-        return f"{SESSION_KEY_PREFIX}{session_id}"
+    def _keys(self, session_id: str) -> tuple[str, str, str]:
+        # The kind goes before the id. As a suffix, a caller could pick a session
+        # id that collides with another session's list.
+        return (f"{SESSION_KEY_PREFIX}{session_id}", f"agentshield:sessmsg:{session_id}",
+                f"agentshield:sessscore:{session_id}")
 
     async def _load(self, session_id: str) -> Optional[SessionContext]:
-        raw = await shared_state.get_redis().get(self._key(session_id))
-        if not raw:
+        meta_key, msg_key, score_key = self._keys(session_id)
+        async with shared_state.get_redis().pipeline(transaction=True) as pipe:
+            pipe.hgetall(meta_key)
+            pipe.lrange(msg_key, 0, -1)
+            pipe.lrange(score_key, 0, -1)
+            meta, messages, scores = await pipe.execute()
+        if not meta:
             return None
-        return SessionContext(**json.loads(raw))
+        return SessionContext(
+            session_id=session_id,
+            created_at=float(meta.get("created_at", time.time())),
+            last_activity=float(meta.get("last_activity", time.time())),
+            message_count=int(meta.get("message_count", 0)),
+            messages=messages,
+            threat_score_history=[int(x) for x in scores],
+            block_count=int(meta.get("block_count", 0)),
+            warn_count=int(meta.get("warn_count", 0)),
+            risk=float(meta.get("risk", 0.0)),
+            tainted=meta.get("tainted") == "1",
+        )
 
-    async def _save(self, ctx: SessionContext):
-        payload = json.dumps(ctx.__dict__)
-        await shared_state.get_redis().set(self._key(ctx.session_id), payload, ex=self._ttl)
+    def _touch(self, pipe, session_id: str):
+        now = time.time()
+        keys = self._keys(session_id)
+        pipe.hsetnx(keys[0], "created_at", now)
+        pipe.hset(keys[0], "last_activity", now)
+        for key in keys:
+            pipe.expire(key, self._ttl)
 
     async def get_or_create(self, session_id: str) -> SessionContext:
-        ctx = await self._load(session_id)
-        if ctx is None:
-            ctx = SessionContext(session_id=session_id)
-        else:
-            ctx.last_activity = time.time()
-        await self._save(ctx)
-        return ctx
+        async with shared_state.get_redis().pipeline(transaction=True) as pipe:
+            self._touch(pipe, session_id)
+            await pipe.execute()
+        return await self._load(session_id)
 
     async def add_message(self, session_id: str, message: str) -> SessionContext:
-        ctx = await self.get_or_create(session_id)
-        ctx.messages = (ctx.messages + [message])[-20:]
-        ctx.message_count += 1
-        ctx.last_activity = time.time()
-        await self._save(ctx)
-        return ctx
+        meta_key, msg_key, _ = self._keys(session_id)
+        async with shared_state.get_redis().pipeline(transaction=True) as pipe:
+            pipe.hincrby(meta_key, "message_count", 1)
+            pipe.rpush(msg_key, _clip(message))
+            pipe.ltrim(msg_key, -MAX_MESSAGES, -1)
+            self._touch(pipe, session_id)
+            await pipe.execute()
+        return await self._load(session_id)
 
     async def record_threat_score(self, session_id: str, score: int):
-        ctx = await self.get_or_create(session_id)
-        ctx.threat_score_history = (ctx.threat_score_history + [score])[-100:]
-        if score <= 30:
-            ctx.block_count += 1
-        elif score <= 60:
-            ctx.warn_count += 1
-        await self._save(ctx)
+        meta_key, _, score_key = self._keys(session_id)
+        client = shared_state.get_redis()
+        previous = float(await client.hget(meta_key, "risk") or 0.0)
+        async with client.pipeline(transaction=True) as pipe:
+            pipe.rpush(score_key, score)
+            pipe.ltrim(score_key, -100, -1)
+            pipe.hset(meta_key, "risk", _decayed(previous, score))
+            if score <= 30:
+                pipe.hincrby(meta_key, "block_count", 1)
+            elif score <= 60:
+                pipe.hincrby(meta_key, "warn_count", 1)
+            self._touch(pipe, session_id)
+            await pipe.execute()
+
+    async def mark_tainted(self, session_id: str):
+        async with shared_state.get_redis().pipeline(transaction=True) as pipe:
+            pipe.hset(self._keys(session_id)[0], "tainted", 1)
+            self._touch(pipe, session_id)
+            await pipe.execute()
+
+    async def is_tainted(self, session_id: str) -> bool:
+        return await shared_state.get_redis().hget(self._keys(session_id)[0], "tainted") == "1"
 
     async def get_recent_messages(self, session_id: str, n: int = 5) -> list[str]:
-        ctx = await self._load(session_id)
-        return ctx.messages[-n:] if ctx else []
+        return await shared_state.get_redis().lrange(self._keys(session_id)[1], -n, -1)
 
     async def get_session_stats(self, session_id: str) -> Optional[dict]:
         ctx = await self._load(session_id)
         return ctx.to_stats() if ctx else None
 
+    async def _meta_keys(self):
+        async for key in shared_state.get_redis().scan_iter(match=f"{SESSION_KEY_PREFIX}*", count=500):
+            yield key
+
     async def get_all_stats(self) -> dict:
-        # A key scan is O(n) in session count, but this is an admin/status
-        # endpoint called rarely, not a hot path.
         client = shared_state.get_redis()
-        total = high_risk = messages = blocks = 0
-        async for key in client.scan_iter(match=f"{SESSION_KEY_PREFIX}*"):
-            raw = await client.get(key)
-            if not raw:
-                continue
-            ctx = SessionContext(**json.loads(raw))
-            total += 1
-            messages += ctx.message_count
-            blocks += ctx.block_count
-            if ctx.is_high_risk:
-                high_risk += 1
-        return {
-            "total_sessions": total, "high_risk_sessions": high_risk,
-            "total_messages": messages, "total_blocks": blocks,
-        }
+        totals = {"total_sessions": 0, "high_risk_sessions": 0, "total_messages": 0, "total_blocks": 0}
+        async for key in self._meta_keys():
+            count, blocks, warns = [int(x or 0) for x in await client.hmget(key, "message_count", "block_count", "warn_count")]
+            totals["total_sessions"] += 1
+            totals["total_messages"] += count
+            totals["total_blocks"] += blocks
+            totals["high_risk_sessions"] += blocks >= 2 or warns >= 4
+        return totals
 
     async def reset_all(self):
         client = shared_state.get_redis()
-        keys = [key async for key in client.scan_iter(match=f"{SESSION_KEY_PREFIX}*")]
+        keys = [key async for key in client.scan_iter(match="agentshield:sess*", count=500)]
         if keys:
             await client.delete(*keys)
 

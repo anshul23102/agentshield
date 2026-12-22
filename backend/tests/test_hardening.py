@@ -130,7 +130,8 @@ async def test_threat_category_comes_from_the_most_severe_match(monkeypatch):
     monkeypatch.setattr(detector_module, "COMPILED_PATTERNS", [(low, re.compile("alpha")), (critical, re.compile("beta"))])
     result = await ThreatDetector().inspect("alpha and beta together", session_id=None)
     assert result.threat_category == ThreatCategory.JAILBREAK.value
-    assert result.threat_level == "critical"
+    # A known phrase alone warns. It blocks only when the learned models agree.
+    assert result.action == "warn"
 
 
 # ── session store housekeeping ────────────────────────────────────────────────

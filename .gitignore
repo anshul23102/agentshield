@@ -54,3 +54,6 @@ sdk/*.egg-info/
 .coverage
 .pytest_cache/
 htmlcov/
+
+# Public evaluation datasets (downloaded, never committed)
+.datasets/

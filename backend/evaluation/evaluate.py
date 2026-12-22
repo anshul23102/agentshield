@@ -68,7 +68,7 @@ def main():
 
     flagged = metrics.summarize(*metrics.confusion((r["label"], r["flagged"]) for r in results))
     blocked = metrics.summarize(*metrics.confusion((r["label"], r["blocked"]) for r in results))
-    mode = f"deterministic layers + LLM ({detector.analyzer.provider})" if args.llm else "deterministic layers only (L1 to L3)"
+    mode = f"local stages and LLM judge ({detector.analyzer.provider})" if args.llm else "local stages only"
     print(metrics.format_report(
         f"Curated set, {mode}, {len(results)} prompts",
         flagged, blocked,

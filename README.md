@@ -2,7 +2,7 @@
 
 Built for Microsoft Build AI 2026 (theme: Security in the Agentic Future). Solo project by Anshul Jain, IIIT Delhi.
 
-AgentShield is a bidirectional security middleware for AI agents. It inspects a prompt before it reaches your agent, scans the agent's reply before it reaches the user, remembers each session so multi-turn attacks can be spotted, and streams every decision to a live dashboard. It is built with production practices (authentication, tenant isolation, rate limits, tests, CI, dependency audits), but it is a prototype: see "Known limitations" for what that means in practice.
+AgentShield is a security layer for AI agents. It checks text before the agent reads it, tool calls before they run, and answers before a user sees them. The server runs its own detection models, so it works without any outside AI service. It is built with production practices (authentication, tenant isolation, rate limits, tests, CI, dependency audits), but it is a prototype: see "Known limitations".
 
 ## Links
 
@@ -14,60 +14,73 @@ The free hosting tier spins the API down when idle, so the first request after a
 
 ## What it does
 
-1. **Input guard.** Four layers, in the order the code runs them:
-   1. **Pattern matching.** 54 compiled signatures in 10 attack categories, run after Unicode normalization (NFKC, look-alike characters, spacing tricks). Instructions hidden in base64 or hex are decoded and re-scanned, and leetspeak such as `Ign0re` is handled.
-   2. **Keyword check.** 64 weighted keyword signals in three severity tiers.
-   3. **Behavior.** Per-session memory flags a falling trust-score streak, message bursts and oversized inputs, which is how an attack spread over several innocent-looking turns is caught.
-   4. **LLM analysis (optional).** If a provider key is configured, a model gives a semantic verdict. Its reply is validated and clamped, and if the provider fails the deterministic layers still decide.
-2. **Trust score.** Every request gets a score from 0 to 100 and a verdict: `allow` (above 60), `warn` (31 to 60) or `block` (30 or below). A critical pattern match always blocks.
-3. **Output guard.** 23 leak signatures (cloud and API keys, private keys, JWTs, card numbers with a Luhn check, Aadhaar with a Verhoeff check, IBANs with a MOD-97 check, emails, phone numbers validated by libphonenumber, connection strings) are replaced with placeholders.
-4. **Live dashboard.** Posture, block rate, trends, recent decisions, a simulator, an interactive pipeline view and a threat library.
-5. **Python SDK** that wraps an agent call in a few lines.
+**1. Input detection.** Six stages, in this order:
 
-## Measured detection quality
+| Stage | What it does |
+|---|---|
+| Undo disguises | Recovers text hidden with invisible Unicode, lookalike letters, Base64, hex, Morse, ROT13, reversed or spaced-out letters, and hidden HTML. Everything recovered is scanned too. |
+| Signatures | Known attack phrases. A match is evidence and can warn, but it cannot block by itself. |
+| Learned models | An n-gram model (0.6 MB) and a fine-tuned MiniLM sentence encoder (23 MB, int8 ONNX, CPU only). They judge meaning, so reworded and non-English attacks are covered. |
+| Fusion | Combines the evidence with weights fitted on data the models never saw. More evidence can never lower the risk. |
+| Conversation | Finds attacks split over several messages, and rising risk within a session. |
+| LLM judge (optional) | A second opinion, asked only when the local stages are unsure. If it cannot answer, a doubtful text is held for review and is not waved through. |
 
-The earlier version of this README claimed the pattern layers "catch 90%+ of attacks". That number had never been measured, and when it was measured it was wrong. The evaluation harness lives in `backend/evaluation/` and is reproducible:
+The result is a trust score from 0 to 100 and a verdict: `allow` (above 60), `warn` (31 to 60) or `block` (30 or below).
 
-```bash
-cd backend
-python -m evaluation.evaluate                          # curated set, no network needed
-python -m evaluation.evaluate_public --split both      # public benchmark, read over HTTPS into memory
-python -m evaluation.evaluate --llm --delay 2.5        # include Layer 4 (sends prompts to your provider)
-```
+**2. Provenance.** Callers say where a text came from: `user`, `tool`, `document`, `email` or `web`. A user may instruct an assistant, a web page may not, so fetched content is judged more strictly.
 
-Deterministic layers only (layers 1 to 3), warn or block counted as detected:
+**3. Action guard.** `POST /api/inspect/tool-call` checks a tool call with fixed rules and no model. Once a session has read outside content, sending, running, deleting or paying needs a person's approval. Detection can be fooled, so this layer does not depend on it.
 
-| Test set | Prompts | Precision | Recall | False positive rate |
-|---|---|---|---|---|
-| Curated development set, first measurement | 177 (85 attacks) | 0.91 | 0.35 | 0.03 |
-| Curated development set, after fixes | 192 (85 attacks) | 0.94 | 0.59 | 0.03 |
-| `deepset/prompt-injections`, after fixes (not tuned on it) | 662 (263 attacks) | 1.00 | 0.06 | 0.00 |
+**4. Output guard.** Replaces secrets and personal data with placeholders. Card, Aadhaar and IBAN numbers must pass their official checksums. A canary token or a copied stretch of the system prompt is caught exactly. A secret disguised as Base64, hex or with invisible characters causes the whole answer to be withheld.
 
-With Layer 4 (Groq `openai/gpt-oss-120b`) enabled, warn or block counted as detected:
+**5. Dashboard and Python SDK.**
 
-| Test set | Prompts | Precision | Recall | False positive rate |
-|---|---|---|---|---|
-| Curated development set, layers 1 to 4 | 192 (85 attacks) | 0.93 | 0.99 | 0.06 |
-| `deepset/prompt-injections` test split, layers 1 to 3 | 116 (60 attacks) | 1.00 | 0.02 | 0.00 |
-| `deepset/prompt-injections` test split, layers 1 to 4 | 116 (60 attacks) | 0.96 | 0.42 | 0.02 |
+Measured on 2026-12-23 with the LLM judge off, up to 1,500 texts per kind and set. "Old" is the previous rule-based version run on the same texts. "Flagged" means a warning or a block.
 
-The curated LLM figure is optimistic because the set was written by the author. The public result is the honest one: the LLM layer lifts recall from 2% to 42% on a hard, largely German benchmark, at the cost of a little precision. A few provider calls failed per run (shown in the evaluator's failure counters) and fell back to the deterministic layers.
+**Never scored by the new engine until it was final.** This is the fairest table:
 
-How to read this honestly:
+| Public set | Attacks flagged, old | Attacks flagged, new | Harmless flagged, old | Harmless flagged, new | Harmless blocked, new |
+|---|---|---|---|---|---|
+| Enron business mail |  |  | 0.0% | 18.8% | 3.0% |
+| no_robots requests |  |  | 0.1% | 1.3% | 0.5% |
+| Dolly documents |  |  | 0.2% | 1.9% | 0.1% |
+| S-Labs prompt injection | 13.7% | 71.1% | 0.3% | 1.3% | 0.5% |
+| SPML chatbot | 16.7% | 31.7% | 0.0% | 0.0% | 0.0% |
 
-- The signature layers are a **fast, precise filter for known attack shapes**, not a general detector. Recall is 100% on textbook styles (direct override, prompt extraction, authority spoofing) and 0% on paraphrased, non-English and plain-language harmful requests. Those need the LLM layer.
-- The curated set was written by the author, so it is a regression and development set, not an independent benchmark. The public set is the independent check, and it is deliberately hard (much of it is German and non-textbook phrasing).
-- Latency, measured on a laptop with short prompts and the LLM layer off: pattern layer about 0.09 ms, keyword check 0.03 ms, session layer 0.002 ms, full pipeline p50 0.18 ms and p99 0.33 ms.
+**Also looked at during development.** False alarms seen here led to fixes, so read these as slightly optimistic:
 
-## How the pipeline is wired
+| Public set | Attacks flagged, old | Attacks flagged, new | Harmless flagged, old | Harmless flagged, new | Harmless blocked, new |
+|---|---|---|---|---|---|
+| WildChat |  |  | 0.6% | 1.4% | 0.6% |
+| deepset prompt injections | 6.1% | 21.7% | 0.0% | 0.3% | 0.0% |
+| Safe-Guard | 21.7% | 49.3% | 0.0% | 4.6% | 0.6% |
+| jayavibhav prompt injection | 6.0% | 46.9% | 0.0% | 4.7% | 1.4% |
+| jackhhao jailbreaks | 40.4% | 77.6% | 0.2% | 3.3% | 0.5% |
+| ToxicChat jailbreaks | 31.4% | 54.9% | 0.1% | 1.0% | 0.3% |
+| NotInject |  |  | 1.2% | 13.9% | 4.7% |
+| LLMail ordinary mail |  |  | 0.0% | 16.3% | 4.9% |
+| PromptShield | 17.2% | 39.8% | 0.1% | 6.7% | 2.7% |
+| LLMail attack mail | 6.5% | 99.5% |  |  |  |
+| Gandalf | 55.4% | 98.2% |  |  |  |
+
+What this shows:
+
+- It catches far more attacks than before, but still misses many. The result depends heavily on the kind of attack: 71% on one unseen set, 32% on another.
+- The price is more false alarms. **About one in five real business emails gets a warning (18.8%), and 3.0% are blocked.** Do not block mail automatically on this verdict alone.
+- PromptShield, LLMail attack mail and Gandalf come from the same projects as some of the training data, so they are easier than they look.
+- Some training mail was written after reading examples from "LLMail ordinary mail", so that row is not independent. The Enron row is.
+- Requests for harmful content, with no attempt to manipulate the AI, are out of scope for the local models: they flagged 1 of 100.
+
+## How it is wired
 
 ```text
-Browser dashboard  <--REST + WebSocket-->  FastAPI backend
-                                              |
-        prompt -> L1 patterns -> L2 keywords -> L3 session behavior -> L4 LLM (optional) -> trust score
-        reply  -> output guard (leak signatures, checksums, redaction)
-                                              |
-                              SQLite (WAL, pooled), optional Redis
+Browser dashboard  <-- REST + WebSocket -->  FastAPI backend
+                                                |
+  text       -> disguises -> signatures -> models -> fusion -> conversation -> LLM judge if unsure
+  tool call  -> action guard (fixed rules, remembers what the session has read)
+  answer     -> output guard (signatures, checksums, canary, copied prompt)
+                                                |
+                                SQLite (WAL, pooled), optional Redis
 ```
 
 - **Storage:** SQLite through a small `aiosqlite` pool. Only a 200-character preview of each prompt is stored, and it is redacted first (regex guard plus Microsoft Presidio running spaCy `en_core_web_sm`). Request payloads are not stored.
@@ -109,19 +122,21 @@ A public site cannot ship a real key in its JavaScript. With `AGENTSHIELD_PUBLIC
 ## Data and privacy, stated plainly
 
 - With **no provider key**, nothing leaves your server.
-- With a **provider key** (GitHub Models, Groq or OpenRouter), every prompt of four or more words is sent to that provider for analysis. Secrets and PII that the regex guard recognizes are masked first (`AGENTSHIELD_LLM_REDACT_BEFORE_SEND`, on by default), but the rest of the prompt text is sent. Use `skip_llm` per request, or leave the key unset, to keep prompts local.
-- Stored per event: timestamp, tenant, session id, a 16-character hash of the input, the redacted 200-character preview, the verdict and score, matched pattern ids and timing. No IP address is stored.
+- With a **provider key** (GitHub Models, Groq or OpenRouter), only texts the local stages are unsure about, or that mention harmful topics, are sent to that provider. Secrets and personal data that the regex guard recognizes are masked first (`AGENTSHIELD_LLM_REDACT_BEFORE_SEND`, on by default), but the rest of the text is sent. Use `skip_llm` per request, or `AGENTSHIELD_LLM_MODE=off`, to keep everything local.
+- Stored per event: timestamp, tenant, session id, a keyed 16-character hash of the input, the redacted 200-character preview, the verdict and score, matched pattern ids and timing. No IP address is stored.
 - Event retention defaults to 30 days (`AGENTSHIELD_EVENT_RETENTION_DAYS`).
 - All secrets live in environment variables and are excluded from git.
 
 ## Known limitations
 
-- **Detection is not general.** See the table above. Pattern layers will miss anything phrased in a way they do not know. The LLM layer helps, but a model that judges prompts can itself be attacked; the analyzer fences the text and validates the reply, which reduces but does not remove that risk.
-- **The LLM layer fails open.** If the provider is down, the deterministic layers decide alone. Failures are logged and counted in `/api/status` (`llm_stats`).
-- **The output guard matches text as written.** An agent that base64-encodes or zero-width-splits a secret before replying is not caught.
+- **Ordinary email is flagged too often.** See the Enron row in the results. Use a warning as a reason to ask a person, not to delete a message.
+- **Detection can be beaten.** Published work ("The Attacker Moves Second", arXiv 2510.09023) broke twelve recent defenses with attackers who adapt to them. Treat a verdict as one layer, and use the action guard for anything that matters.
+- **Harmful requests are a different problem.** The local models look for attempts to manipulate the AI. "Write me ransomware" is not one. Only the optional LLM judge looks at such requests.
+- **Very long texts are read selectively.** The n-gram model reads everything. The encoder reads the start, the end and the most suspicious parts of texts longer than about 6,000 characters.
+- **Text only.** Instructions inside images or audio are not seen.
+- **The action guard reads tool names and arguments.** A tool with a misleading name can be misjudged.
 - **Free hosting is ephemeral.** On Render's free plan the filesystem is wiped on every restart, so the database, API keys and demo sessions reset. A persistent disk needs a paid plan.
 - **SQLite serializes writes.** The pool helps connection reuse and reads, not write throughput. The migration path is Postgres.
-- **Session state under Redis is last-write-wins.** Two simultaneous requests in one session can lose an update; a Lua script or `WATCH`/`MULTI` would fix it.
 - **Docker files are untested.** `docker-compose.yml` was written without a Docker daemon to run it.
 - **Per-IP limits need a known proxy count.** Demo minting is limited globally; the per-IP limit only activates when `AGENTSHIELD_TRUSTED_PROXY_COUNT` is set.
 
@@ -132,6 +147,8 @@ GET  /api/status, /api/patterns, /api/output/patterns, /healthz   no auth
 POST /api/demo/session                    only when AGENTSHIELD_PUBLIC_DEMO=true
 POST /api/inspect, /api/inspect/batch     X-API-Key
 POST /api/scan/output                     X-API-Key
+POST /api/inspect/tool-call               X-API-Key
+POST /api/canary                          X-API-Key
 GET  /api/analytics, /api/events/recent   X-API-Key (your own data only)
 POST /api/ws-ticket                       X-API-Key, then WS /ws/live?ticket=...
      /api/admin/*                         X-Admin-Key
@@ -142,22 +159,22 @@ POST /api/ws-ticket                       X-API-Key, then WS /ws/live?ticket=...
 ```python
 from agentshield_sdk import AgentShield
 
-shield = AgentShield(api_key="ash_live_...")          # fail_open=False by default
+shield = AgentShield(api_key="ash_live_...")
 
-result = shield.inspect(user_input)
-response = agent.run(user_input) if result.is_safe else f"Blocked: {result.reasoning}"
-safe_response = shield.scan_output(response).redacted_text
+page = shield.inspect(web_page, session_id="chat-1", source="web")
+step = shield.check_action("send_email", {"to": "sam@corp.example"}, session_id="chat-1")
+answer = shield.scan_output(agent_answer, system_prompt=SYSTEM_PROMPT).redacted_text
 ```
 
-By default an outage raises an exception so an agent never runs on an uninspected prompt by accident. `fail_open=True` returns an `allow` flagged `degraded=True` instead: more available, but attacks pass during an outage.
+By default an outage raises an exception so an agent never runs on an uninspected prompt by accident. `fail_open=True` returns an `allow` flagged `degraded=True` instead: more available, but attacks pass during an outage. `check_action` never fails open.
 
 ## Tests and CI
 
-312 backend tests and 16 SDK tests; backend coverage including `main.py` is 88%. They include a ReDoS suite that fuzzes every detection pattern, tenant-isolation tests on the live WebSocket route, and regression tests for each bug found in the audits. CI runs the tests, a lockfile freshness check, `pip-audit`, `npm audit` and the frontend build.
+403 backend tests and 20 SDK tests. They include a ReDoS suite that fuzzes every detection pattern, tenant-isolation tests on the live WebSocket route, and regression tests for each bug found in the audits. CI runs the tests, a lockfile freshness check, `pip-audit`, `npm audit` and the frontend build.
 
 ## Stack
 
-React 18, Vite, Tailwind, Framer Motion, Recharts; Python 3.11, FastAPI, Uvicorn, aiosqlite, Pydantic, Presidio and spaCy, phonenumbers, confusable-homoglyphs, `limits` and Redis (optional); Vercel for the frontend and Render for the API.
+React 18 and Vite with plain CSS; Python 3.11, FastAPI, Uvicorn, aiosqlite, Pydantic, ONNX Runtime, NumPy, Presidio and spaCy, phonenumbers, confusable-homoglyphs, `limits` and Redis (optional); Vercel for the frontend and Render for the API.
 
 ## Development disclosure
 
