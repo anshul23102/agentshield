@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     name: pytest
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
@@ -41,7 +41,7 @@ jobs:
 
   lockfile-freshness:
     name: requirements.lock is up to date
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
@@ -63,7 +63,7 @@ jobs:
           # written to a differently-named temp file, or every run would
           # show a spurious one-line diff regardless of real drift.
           mkdir -p /tmp/lockcheck
-          cp requirements.txt /tmp/lockcheck/
+          cp requirements.txt requirements.lock /tmp/lockcheck/  # keep current pins, so only real drift fails
           (cd /tmp/lockcheck && uv pip compile requirements.txt -o requirements.lock --python-version 3.11)
           if ! diff -q requirements.lock /tmp/lockcheck/requirements.lock > /dev/null; then
             echo "requirements.lock is stale. Regenerate it with:"
