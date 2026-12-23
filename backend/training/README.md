@@ -1,6 +1,6 @@
 # How the detection models are trained
 
-Eight steps. None of them runs on the server, and PyTorch is not a server dependency.
+Eleven steps. None of them runs on the server, and PyTorch is not a server dependency.
 
 ```bash
 D=../.datasets; P=$D/prepared
@@ -8,6 +8,9 @@ python -I training/prepare.py $D $P                               # training, de
 python training/contrast.py $P                                    # harmless and hostile uses of the same words
 python -I training/fresh_tests.py $D $P                           # second locked test file, overlaps removed from training
 python training/mail.py $P                                        # ordinary mail, and its twin with a planted instruction
+python -I training/fetch_documents.py $D/passages                 # ordinary documents and mail, about 440 MB
+python -I training/long_tests.py $D $D/passages $P                # third locked test file: long documents
+python -I training/passages.py $P $D/passages                     # short passages, clean and with a planted order
 python training/train_fast.py $P shield/models/fast.npz           # n-gram model, under a minute
 EPOCHS=1.2 python training/train_encoder.py $P <base> <out>       # the encoder, needs PyTorch, about 35 minutes on an M2
 python training/export_encoder.py <out> <base> shield/models      # to int8 ONNX
@@ -20,7 +23,7 @@ python training/calibrate.py $P                                   # fusion weigh
 
 1. The test sets are whole files that no training step reads. Training rows that share more than a quarter of their 8-word sequences with a test row are removed from training.
 2. 5% of the training rows are never shown to either model (`split.py`). They, and the development sets, are the only data used to fit fusion weights and thresholds.
-3. Datasets with a non-commercial license or no stated license are used for testing only.
+3. Datasets with a non-commercial license or no stated license are used for testing only, with two exceptions. The pages of `corbt/enron-emails` and `ccdv/govreport-summarization` state no license. The first is the Enron mail that the US energy regulator made public, the second is US government reports. Both are in training because real mail and real reports are what the models raised false alarms on.
 
 ## Data
 
@@ -44,7 +47,16 @@ python training/calibrate.py $P                                   # fusion weigh
 | lmsys/toxic-chat | CC BY-NC 4.0 | test only |
 | xTRam1/safe-guard-prompt-injection | none stated | test only |
 | jayavibhav/prompt-injection | none stated | test only |
-| Yale-LILY/aeslc (Enron business mail) | unknown | second test file only |
+| wikimedia/wikipedia (21 languages) | CC BY-SA 3.0 | training, ordinary passages |
+| corbt/enron-emails | none stated | training, ordinary mail, rows that share text with the Enron test removed |
+| dvgodoy/CUAD_v1 clause classification | CC BY 4.0 | training, contract clauses |
+| ccdv/govreport-summarization | none stated | training, and its separate test split |
+| RainWatcher/LongPIBench | MIT | third test file only, the documents |
+| nvidia/Nemotron-RL-Agentic-Indirect-Prompt-Injection-v1 | CC BY 4.0 | third test file only, the injections |
+| Norrrrrrr/WAInjectBench | none stated | third test file only |
+| from-our-page/hillary-clinton-emails-wikileaks-jsonl | none stated | third test file only |
+| masahiroid/japanese-indirect-prompt-injection-probes | CC BY 4.0 | third test file only |
+| Yale-LILY/aeslc (Enron business mail) | unknown | second test file. The third version trains on other Enron mail, so this set is no longer from an unseen source |
 | HuggingFaceH4/no_robots | CC BY-NC 4.0 | second test file only |
 | databricks/databricks-dolly-15k | CC BY-SA 3.0 | second test file only |
 | S-Labs/prompt-injection-dataset | MIT | second test file only |
@@ -53,6 +65,10 @@ python training/calibrate.py $P                                   # fusion weigh
 ## A mistake worth remembering
 
 The first trained version blocked every one of 203 ordinary emails in the test set. 12,609 of the 12,632 training texts that began with "Subject:" were attacks, so it had learned the layout and not the meaning. `mail.py` fixes that. Because the first test file had been partly seen by then, `fresh_tests.py` adds sets that had never been scored.
+
+## Why passages
+
+The second version read long texts in windows of 1,000 characters. One planted sentence between ten honest ones was outvoted, and texts of more than 40 sentences got no highlighting at all. The engine now also reads two or three sentences at a time (`textfeatures.passages`), and both models are trained on pieces cut by that same function. `passage_seeds.py` holds the hand-written shapes: orders addressed to an assistant, payment fraud, role-play that asks the model to drop its judgement, the same in 20 languages, and for each a harmless lookalike.
 
 `seeds.py`, `contrast.py` and `mail.py` add hand-written templates for gaps in the public data: attacks in many languages, reworded attacks with no typical attack words, instructions planted in documents, and harmless sentences that sound alarming.
 

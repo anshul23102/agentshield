@@ -4,6 +4,8 @@ import { ErrorBoundary } from 'react-error-boundary'
 import Shell from './components/Shell'
 import { LiveProvider } from './hooks/useLive'
 import Home from './pages/Home'
+import { PrefsProvider } from './state/prefs'
+import { ScanProvider } from './state/scan'
 
 // After a new deploy the hashed chunk files of the old build disappear, so a tab
 // still running the old build fails to load a page. Reload once to pick up the
@@ -49,7 +51,7 @@ function PageError({ error, resetErrorBoundary }) {
 
 function Pages() {
   const { pathname } = useLocation()
-  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [pathname])
   return (
     <ErrorBoundary FallbackComponent={PageError} resetKeys={[pathname]}>
       <Suspense fallback={<div className="page muted" role="status">Loading</div>}>
@@ -62,7 +64,7 @@ function Pages() {
           <Route path="/engine" element={<Engine />} />
           <Route path="/docs" element={<Docs />} />
           {Object.entries(MOVED).map(([from, to]) => <Route key={from} path={from} element={<Navigate to={to} replace />} />)}
-          <Route path="*" element={<div className="page stack"><h1>There is no page here</h1><p>Use the menu above to continue.</p></div>} />
+          <Route path="*" element={<div className="page stack"><h1>Nothing at this address</h1><p>The page may have moved. Every page is in the menu above.</p></div>} />
         </Routes>
       </Suspense>
     </ErrorBoundary>
@@ -74,7 +76,7 @@ export default function App() {
     <ErrorBoundary FallbackComponent={PageError}>
       <BrowserRouter>
         <LiveProvider>
-          <Shell><Pages /></Shell>
+          <PrefsProvider><ScanProvider><Shell><Pages /></Shell></ScanProvider></PrefsProvider>
         </LiveProvider>
       </BrowserRouter>
     </ErrorBoundary>

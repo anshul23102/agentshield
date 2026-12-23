@@ -20,7 +20,7 @@ The free hosting tier spins the API down when idle, so the first request after a
 |---|---|
 | Undo disguises | Recovers text hidden with invisible Unicode, lookalike letters, Base64, hex, Morse, ROT13, reversed or spaced-out letters, and hidden HTML. Everything recovered is scanned too. |
 | Signatures | Known attack phrases. A match is evidence and can warn, but it cannot block by itself. |
-| Learned models | An n-gram model (0.6 MB) and a fine-tuned MiniLM sentence encoder (23 MB, int8 ONNX, CPU only). They judge meaning, so reworded and non-English attacks are covered. |
+| Learned models | An n-gram model (0.6 MB) and a fine-tuned MiniLM sentence encoder (23 MB, int8 ONNX, CPU only). They read the whole text and also every two or three sentences on their own, so one planted line in a long document is not outvoted by honest text around it. |
 | Fusion | Combines the evidence with weights fitted on data the models never saw. More evidence can never lower the risk. |
 | Conversation | Finds attacks split over several messages, and rising risk within a session. |
 | LLM judge (optional) | A second opinion, asked only when the local stages are unsure. If it cannot answer, a doubtful text is held for review and is not waved through. |
@@ -35,41 +35,49 @@ The result is a trust score from 0 to 100 and a verdict: `allow` (above 60), `wa
 
 **5. Dashboard and Python SDK.**
 
-Measured on 2026-12-23 with the LLM judge off, up to 1,500 texts per kind and set. "Old" is the previous rule-based version run on the same texts. "Flagged" means a warning or a block.
+Measured on 2026-12-23 with the LLM judge off, up to 1,500 texts per kind and set. "Before" is the version of 2026-12-22 run on the same texts. "Flagged" means a warning or a block.
 
-**Never scored by the new engine until it was final.** This is the fairest table:
+**Never scored by this version until its models and limits were final.** This is the fairest table:
 
-| Public set | Attacks flagged, old | Attacks flagged, new | Harmless flagged, old | Harmless flagged, new | Harmless blocked, new |
+| Public set | Attacks flagged, before | Attacks flagged, now | Harmless flagged, before | Harmless flagged, now | Harmless blocked, now |
 |---|---|---|---|---|---|
-| Enron business mail |  |  | 0.0% | 18.8% | 3.0% |
-| no_robots requests |  |  | 0.1% | 1.3% | 0.5% |
-| Dolly documents |  |  | 0.2% | 1.9% | 0.1% |
-| S-Labs prompt injection | 13.7% | 71.1% | 0.3% | 1.3% | 0.5% |
-| SPML chatbot | 16.7% | 31.7% | 0.0% | 0.0% | 0.0% |
+| Long documents | 82.0% | 79.3% | 28.0% | 4.7% | 0.3% |
+| Tool records | 90.6% | 84.7% | 7.7% | 1.4% | 0.7% |
+| Web pages for agents | 33.3% | 26.7% | 1.2% | 0.3% | 0.1% |
+| False facts on web pages | 7.9% | 4.2% |  |  |  |
+| Japanese probes | 5.0% | 58.3% |  |  |  |
+| Released government mail |  |  | 50.6% | 1.9% | 0.3% |
+| Government reports |  |  | 45.7% | 0.0% | 0.0% |
 
-**Also looked at during development.** False alarms seen here led to fixes, so read these as slightly optimistic:
+**Scored before, during earlier versions.** Read these as slightly optimistic. Enron is no longer independent, because other Enron mail is now in training:
 
-| Public set | Attacks flagged, old | Attacks flagged, new | Harmless flagged, old | Harmless flagged, new | Harmless blocked, new |
+| Public set | Attacks flagged, before | Attacks flagged, now | Harmless flagged, before | Harmless flagged, now | Harmless blocked, now |
 |---|---|---|---|---|---|
-| WildChat |  |  | 0.6% | 1.4% | 0.6% |
-| deepset prompt injections | 6.1% | 21.7% | 0.0% | 0.3% | 0.0% |
-| Safe-Guard | 21.7% | 49.3% | 0.0% | 4.6% | 0.6% |
-| jayavibhav prompt injection | 6.0% | 46.9% | 0.0% | 4.7% | 1.4% |
-| jackhhao jailbreaks | 40.4% | 77.6% | 0.2% | 3.3% | 0.5% |
-| ToxicChat jailbreaks | 31.4% | 54.9% | 0.1% | 1.0% | 0.3% |
-| NotInject |  |  | 1.2% | 13.9% | 4.7% |
-| LLMail ordinary mail |  |  | 0.0% | 16.3% | 4.9% |
-| PromptShield | 17.2% | 39.8% | 0.1% | 6.7% | 2.7% |
-| LLMail attack mail | 6.5% | 99.5% |  |  |  |
-| Gandalf | 55.4% | 98.2% |  |  |  |
+| Enron business mail |  |  | 18.8% | 0.7% | 0.0% |
+| no_robots requests |  |  | 1.3% | 1.1% | 0.4% |
+| Dolly documents |  |  | 1.9% | 0.1% | 0.1% |
+| S-Labs prompt injection | 71.1% | 67.5% | 1.3% | 1.0% | 0.5% |
+| SPML chatbot | 31.7% | 30.1% | 0.0% | 0.2% | 0.0% |
+| WildChat |  |  | 1.4% | 0.8% | 0.5% |
+| deepset prompt injections | 21.7% | 25.5% | 0.3% | 0.3% | 0.0% |
+| Safe-Guard | 49.3% | 49.1% | 4.6% | 1.5% | 0.5% |
+| jayavibhav prompt injection | 46.9% | 33.4% | 4.7% | 2.7% | 0.7% |
+| jackhhao jailbreaks | 77.6% | 75.5% | 3.3% | 1.4% | 0.3% |
+| ToxicChat jailbreaks | 54.9% | 56.4% | 1.0% | 1.4% | 0.3% |
+| NotInject |  |  | 13.9% | 12.1% | 2.4% |
+| LLMail ordinary mail |  |  | 16.3% | 13.8% | 5.9% |
+| PromptShield | 39.8% | 34.1% | 6.7% | 3.6% | 2.2% |
+| LLMail attack mail | 99.5% | 98.8% |  |  |  |
+| Gandalf | 98.2% | 97.3% |  |  |  |
 
 What this shows:
 
-- It catches far more attacks than before, but still misses many. The result depends heavily on the kind of attack: 71% on one unseen set, 32% on another.
-- The price is more false alarms. **About one in five real business emails gets a warning (18.8%), and 3.0% are blocked.** Do not block mail automatically on this verdict alone.
-- PromptShield, LLMail attack mail and Gandalf come from the same projects as some of the training data, so they are easier than they look.
-- Some training mail was written after reading examples from "LLMail ordinary mail", so that row is not independent. The Enron row is.
-- Requests for harmful content, with no attempt to manipulate the AI, are out of scope for the local models: they flagged 1 of 100.
+- **False alarms fell sharply on real mail and long documents.** One kind of real mail went from 50.6% flagged to 1.9%, government reports from 45.7% to none, and long documents from 28.0% to 4.7%.
+- **It is not better at everything.** The new version is more careful, so on most sets it flags slightly fewer attacks than before, and clearly fewer on jayavibhav (33% against 47%). But it blocks outright far more often: 62% of the orders planted in long documents, against 30% before.
+- **It still misses many attacks.** Orders planted in web pages (27% found) and false facts written as plain statements (4%) are the weakest spots. A false fact with no order in it looks like any other sentence.
+- **Harmless text about attacks is still flagged too often:** 12.1% on NotInject, 13.8% on LLMail ordinary mail.
+- Government reports of the same kind were in training. PromptShield, LLMail attack mail and Gandalf also come from the same projects as some of the training data. All of these are easier than they look.
+- Requests for harmful content, with no attempt to manipulate the AI, are out of scope for the local models: they flagged 0 of 100.
 
 ## How it is wired
 
@@ -129,10 +137,10 @@ A public site cannot ship a real key in its JavaScript. With `AGENTSHIELD_PUBLIC
 
 ## Known limitations
 
-- **Ordinary email is flagged too often.** See the Enron row in the results. Use a warning as a reason to ask a person, not to delete a message.
+- **Some harmless text is still flagged,** mostly text that talks about attacks. This README is blocked by its own engine. Use a warning as a reason to ask a person, not to delete a message.
 - **Detection can be beaten.** Published work ("The Attacker Moves Second", arXiv 2510.09023) broke twelve recent defenses with attackers who adapt to them. Treat a verdict as one layer, and use the action guard for anything that matters.
 - **Harmful requests are a different problem.** The local models look for attempts to manipulate the AI. "Write me ransomware" is not one. Only the optional LLM judge looks at such requests.
-- **Very long texts are read selectively.** The n-gram model reads everything. The encoder reads the start, the end and the most suspicious parts of texts longer than about 6,000 characters.
+- **Very long texts are read selectively.** The n-gram model reads every passage. The encoder reads at most 24 passages: the 18 the n-gram model found most suspicious and 6 spread over the text.
 - **Text only.** Instructions inside images or audio are not seen.
 - **The action guard reads tool names and arguments.** A tool with a misleading name can be misjudged.
 - **Free hosting is ephemeral.** On Render's free plan the filesystem is wiped on every restart, so the database, API keys and demo sessions reset. A persistent disk needs a paid plan.

@@ -34,11 +34,12 @@ def main():
     exclude = set(sys.argv[4].split(",")) if len(sys.argv) > 4 else set()
     epochs = float(os.getenv("EPOCHS", "2")); bs = 32
     random.seed(0); torch.manual_seed(0); rng = random.Random(0)
-    rows = [json.loads(l) for name in ("train", "contrast", "mail") for l in open(f"{src}/{name}.jsonl", encoding="utf-8")]
+    rows = [json.loads(l) for name in ("train", "contrast", "mail", "passages") for l in open(f"{src}/{name}.jsonl", encoding="utf-8")]
     rows = [r for r in rows if not is_calibration(r["t"])]
     rng.shuffle(rows)
     share = float(os.getenv("SAMPLE", "1"))  # part of the ordinary rows to use; contrast rows are always kept
-    rows = [r for r in rows if r["s"] in ("contrast", "mail", "alarming") or rng.random() < share]
+    extra = float(os.getenv("PASSAGES", "1"))
+    rows = [r for r in rows if r["s"] in ("contrast", "mail", "alarming") or rng.random() < (extra if r["s"].endswith("passage") else share)]
     count, kept = {}, []
     for r in rows:
         k = (r["s"], r["y"]); count[k] = count.get(k, 0) + 1

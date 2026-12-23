@@ -11,6 +11,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // three.js is its own file, loaded after the page is already usable.
+    build: { chunkSizeWarningLimit: 650 },
     server: {
       port: 5173,
       proxy: {

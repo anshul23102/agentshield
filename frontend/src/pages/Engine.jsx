@@ -1,27 +1,28 @@
 import { useEffect, useMemo, useState } from 'react'
 import Results from '../components/Results'
+import { stage } from '../scene/bus'
 import { getOutputPatterns, getPatterns, getStatus } from '../utils/api'
 import { problem } from '../utils/words'
 
-const STAGES = [
-  ['Undo disguises', 'Invisible characters, lookalike letters, Base64, hex, Morse, reversed or spaced-out text and hidden page elements are turned back into plain words. Every recovered layer is scanned too.'],
-  ['Look for known phrases', 'Attack phrases collected from real incidents. A match is one piece of evidence. It can raise a warning but cannot block by itself.'],
-  ['Read with two learned models', 'One small model knows the wording of attacks. A second one, a compact language model, understands the meaning, so new phrasing and other languages are covered. Both run on the server without sending text anywhere.'],
-  ['Weigh all the evidence', 'The weights were learned from held-out data, and the limits were set by how many ordinary conversations we accept disturbing. Text from web pages, emails and tools gets stricter limits than text typed by a user.'],
-  ['Read the conversation', 'Recent harmless messages are joined and scanned together, which exposes an attack that was cut into innocent pieces.'],
-  ['Ask an LLM judge, only when unsure', 'Secrets are masked first. If the judge does not answer, a doubtful text is held for a check and never waved through.'],
+const LAYERS = [
+  ['ring0', 'Uncover', 'Take off the disguise', 'Invisible characters, lookalike letters, Base64, hex, Morse, reversed or spaced-out words and hidden page elements are turned back into plain text. Every layer that turns up is scanned as well, as if it had been written in the open.'],
+  ['ring1', 'Recognise', 'Compare with known attacks', 'Phrases collected from real incidents. A match is one piece of evidence: it always earns at least a warning when the phrase is severe, but it cannot stop a text unless the models agree.'],
+  ['ring2', 'Understand', 'Read it with two trained models', 'One knows the wording of attacks, the other their meaning. They read the whole text and then a few sentences at a time, so one bad line cannot hide in a long document. Their evidence is weighed with the first two layers into one trust score. If only one of them is worried, the text is held for a check instead of being stopped. In a conversation, messages are also read together.'],
+  ['judge', 'Second view', 'Ask from outside, if at all', 'Only when the three layers are unsure, and only if you allow it, an outside LLM gives its opinion. Secrets are masked first. If it does not answer, doubtful text is held, never waved through.'],
 ]
 
 export default function Engine() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [query, setQuery] = useState('')
+  const [at, setAt] = useState(0)
 
+  useEffect(() => { stage.set({ view: LAYERS[at][0], focus: at }) }, [at])
   useEffect(() => {
     Promise.all([getStatus(), getPatterns(), getOutputPatterns()])
       .then(([status, input, output]) => setData({ status, rows: [
-        ...input.patterns.map((p) => ({ id: p.id, what: p.description, group: p.category, level: p.threat_level, side: 'Input' })),
-        ...output.patterns.map((p) => ({ id: p.id, what: p.description, group: p.leak_type, level: p.severity, side: 'Output' })),
+        ...input.patterns.map((p) => ({ id: p.id, what: p.description, group: p.category, level: p.threat_level, side: 'reading' })),
+        ...output.patterns.map((p) => ({ id: p.id, what: p.description, group: p.leak_type, level: p.severity, side: 'answering' })),
       ] }))
       .catch((e) => setError(problem(e)))
   }, [])
@@ -30,27 +31,31 @@ export default function Engine() {
     const q = query.trim().toLowerCase()
     return (data?.rows || []).filter((r) => !q || Object.values(r).some((v) => v.toLowerCase().includes(q)))
   }, [data, query])
-  const engine = data?.status.engine
+  const key = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const n = (at + step + LAYERS.length) % LAYERS.length
+    setAt(n)
+    document.getElementById(`tab-${n}`)?.focus()
+  }
 
   return (
-    <div className="page">
-      <div className="page-head"><h1>How the engine decides</h1><p className="muted measure">Every text goes through these stages in order. The first five run on the server itself and need no outside service.</p></div>
+    <div className="page engine">
+      <section className="explore">
+        <h1>Three layers do the work</h1>
+        <div className="tabs" role="tablist" aria-label="Layers" onKeyDown={key}>
+          {LAYERS.map(([id, name], i) => <button key={id} id={`tab-${i}`} role="tab" aria-selected={at === i} aria-controls="layer" tabIndex={at === i ? 0 : -1} onClick={() => setAt(i)}>{name}</button>)}
+        </div>
+        <div className="say" id="layer" role="tabpanel" aria-labelledby={`tab-${at}`} key={at}><h2>{LAYERS[at][2]}</h2><p className="lead">{LAYERS[at][3]}</p></div>
+      </section>
       {error && <p className="notice bad" role="alert">{error}</p>}
-      {engine && <p style={{ marginBottom: 24 }}>Right now: meaning model {engine.semantic_model ? 'running' : 'not installed'}, LLM judge {data.status.llm_available ? 'available' : 'not configured'}.</p>}
-      <ol className="stages">{STAGES.map(([name, text]) => <li key={name}><h3>{name}</h3><p>{text}</p></li>)}</ol>
-
-      <section className="section"><h2>Results on public test sets</h2><div className="sheet" style={{ marginTop: 20 }}><Results /></div></section>
-
-      <section className="section">
-        <h2>Signatures</h2>
-        <p className="muted measure">The known phrases and leak formats used in the second stage and in the output check.</p>
-        <div className="sheet stack" style={{ marginTop: 20 }}>
-          <label className="field" style={{ maxWidth: 420 }}><span>Search signatures</span><input className="input" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="jailbreak, credit card" /></label>
-          <p className="small muted" role="status">{data ? `${rows.length} of ${data.rows.length} shown` : error ? '' : 'Loading'}</p>
-          <div className="table-wrap" style={{ maxHeight: 520, overflowY: 'auto' }}><table>
-            <thead><tr><th>What it matches</th><th>Group</th><th className="hide-small">Side</th><th className="hide-small">Severity</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r.id}><td>{r.what}</td><td>{r.group}</td><td className="hide-small">{r.side}</td><td className="hide-small">{r.level}</td></tr>)}</tbody>
-          </table></div>
+      <section className="fold"><div className="say wide"><h2>How good is it?</h2><p className="lead">Measured on public sets kept out of training, with the outside judge switched off.</p></div><div className="glass pane"><Results /></div></section>
+      <section className="fold">
+        <div className="say wide"><h2>Everything it recognises</h2></div>
+        <div className="glass pane">
+          <div className="row between"><input className="search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Try jailbreak or credit card" aria-label="Search signatures" /><p className="small soft" role="status">{data ? `${rows.length} of ${data.rows.length}` : error ? '' : 'Loading'}</p></div>
+          <ul className="sigs" tabIndex={0} aria-label="Signatures">{rows.map((r) => <li key={r.id}><strong>{r.what}</strong><span>{r.group}, when {r.side}</span><em className={`lv-${r.level.toLowerCase()}`}>{r.level.toLowerCase()}</em></li>)}</ul>
         </div>
       </section>
     </div>

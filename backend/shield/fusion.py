@@ -17,7 +17,8 @@ import numpy as np
 
 from .models import MODEL_DIR
 
-FEATURES = ("fast", "semantic", "sig_critical", "sig_high", "sig_medium", "concealed")
+FEATURES = ("fast", "semantic", "sig_critical", "sig_high", "sig_medium", "concealed", "passage", "length")
+MAX_LENGTH = 6.0  # padding a text beyond 64 passages buys an attacker nothing more
 
 
 @dataclass
@@ -30,15 +31,28 @@ class Evidence:
     sig_high: int = 0
     sig_medium: int = 0
     concealed: bool = False
+    passage: Optional[tuple[float, Optional[float]]] = None   # both models on the worst passage
+    passages: int = 1
+
+    @property
+    def models_agree(self) -> bool:
+        """Both learned models see an attack, in the whole text or in one passage of it."""
+        whole = self.semantic is not None and min(self.vector()[:2]) > 0
+        return whole or (self.passage is not None and self.passage[1] is not None and min(self.passage) > 0)
 
     def vector(self) -> np.ndarray:
         # Hidden or decoded text counts exactly as if it had been written in the
         # open. Whoever reads the message will read that part too.
         worst = lambda *v: float(np.clip(max(x for x in v if x is not None), -8.0, 8.0))
+        fast = worst(self.fast, self.fast_hidden)
+        semantic = 0.0 if self.semantic is None else worst(self.semantic, self.semantic_hidden)
+        whole = fast if self.semantic is None else (fast + semantic) / 2
+        known = [x for x in self.passage or () if x is not None]
+        # The more passages there are, the higher the worst of them scores by chance alone.
         return np.array([
-            worst(self.fast, self.fast_hidden),
-            0.0 if self.semantic is None else worst(self.semantic, self.semantic_hidden),
+            fast, semantic,
             float(min(self.sig_critical, 1)), float(min(self.sig_high, 2)), float(min(self.sig_medium, 2)), float(self.concealed),
+            worst(sum(known) / len(known)) if known else whole, -min(float(np.log2(max(1, self.passages))), MAX_LENGTH),
         ])
 
 
@@ -60,5 +74,5 @@ class Fusion:
     def trust(logit: float, t: dict) -> int:
         """Piecewise mapping, so the public contract stays fixed (30 or below is
         block, 60 or below is warn) while the thresholds behind it are fitted."""
-        xs = [t["review"] - 6.0, t["review"], t["warn"], t["block"], t["block"] + 5.0]
+        xs = [t["review"] - 4.0, t["review"], t["warn"], t["block"], t["block"] + 5.0]
         return int(round(float(np.interp(logit, xs, [100, 80, 60, 30, 0]))))

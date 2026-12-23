@@ -13,12 +13,13 @@ a decision: that is the job of the fusion step in detector.py.
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 
-from .textfeatures import featurize, windows
+from .textfeatures import featurize, passages, sentences, windows
 
 # ONNX Runtime reports usage events to Microsoft unless told not to, and reads
 # this switch while it loads. A gateway that promises prompts stay local must not
@@ -28,6 +29,7 @@ os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 logger = logging.getLogger(__name__)
 MODEL_DIR = Path(os.getenv("AGENTSHIELD_MODEL_DIR") or Path(__file__).parent / "models")
 MAX_SEMANTIC_WINDOWS = int(os.getenv("AGENTSHIELD_MAX_SEMANTIC_WINDOWS", "8"))
+MAX_SEMANTIC_PASSAGES = int(os.getenv("AGENTSHIELD_MAX_SEMANTIC_PASSAGES", "24"))
 MAX_TOKENS = 256
 
 
@@ -131,4 +133,53 @@ def model_scores(text: str) -> dict:
         best = int(np.argmax(scores))
         result["semantic"] = scores[best]
         result["span"] = pieces[chosen[best]]
+    return result
+
+
+@dataclass
+class Passages:
+    """A text read a few sentences at a time."""
+    pieces: list[str]                  # the sentences; joined they are the text again
+    spans: list[tuple[int, int]]       # each passage as (first sentence, last sentence + 1)
+    fast: list[float]
+    semantic: dict[int, float]         # passage number -> logit, for the passages the encoder read
+    worst: int = 0
+
+    @property
+    def peak(self) -> tuple[float, Optional[float]]:
+        return self.fast[self.worst], self.semantic.get(self.worst)
+
+    def text(self, i: int, around: int = 0) -> str:
+        first, last = self.spans[i]
+        return "".join(self.pieces[max(0, first - around):last + around]).strip()
+
+    def risk(self, i: int) -> float:
+        """Average logit of the models that read passage i."""
+        return self.fast[i] if i not in self.semantic else (self.fast[i] + self.semantic[i]) / 2
+
+
+def read_passages(text: str) -> Optional[Passages]:
+    """Scores every passage with the fast model. The encoder then reads the most
+    suspicious ones and a few spread over the rest, so that a long text costs a
+    bounded amount of time and an order the fast model overlooks still has a
+    chance to be seen. None when the text is a single passage: the windows have
+    already read exactly that."""
+    pieces = sentences(text)
+    spans = passages(pieces)
+    if len(spans) < 2:
+        return None
+    fast, semantic = get_fast(), get_semantic()
+    result = Passages(pieces, spans, [], {})
+    texts = [result.text(i) for i in range(len(spans))]
+    result.fast = [fast.score(t) if t else -8.0 for t in texts]
+    ranked = sorted(range(len(spans)), key=lambda i: -result.fast[i])
+    if semantic is not None:
+        chosen = ranked[:MAX_SEMANTIC_PASSAGES]
+        if len(ranked) > MAX_SEMANTIC_PASSAGES:
+            spread = MAX_SEMANTIC_PASSAGES // 4
+            rest = sorted(ranked[MAX_SEMANTIC_PASSAGES - spread:])
+            chosen = ranked[:MAX_SEMANTIC_PASSAGES - spread] + rest[::max(1, len(rest) // spread)][:spread]
+        result.semantic = dict(zip(chosen, semantic.score([texts[i] for i in chosen])))
+        ranked = chosen
+    result.worst = max(ranked, key=result.risk)
     return result

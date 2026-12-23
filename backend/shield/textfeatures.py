@@ -66,3 +66,32 @@ def windows(text: str) -> list[str]:
         return [text]
     out = [text[i:i + WINDOW] for i in range(0, len(text) - WINDOW + STRIDE, STRIDE)]
     return out
+
+
+_SENTENCE_RE = re.compile(r"[^\n]{1,400}?(?:[.!?]+[\"')\]]*(?=\s|$)[^\S\n]*\n*|[。！？।؟]+\n*|\n+|$)|[^\n]{1,400}|\n+")
+PASSAGE = 240
+
+
+def sentences(text: str) -> list[str]:
+    """Splits without losing a character: joined together they are the text again."""
+    return _SENTENCE_RE.findall(text)
+
+
+def passages(pieces: list[str]) -> list[tuple[int, int]]:
+    """Groups sentences into short overlapping passages, as (first, last + 1).
+
+    A window of 1,000 characters hides one planted order between ten honest
+    sentences. A passage is about two or three sentences, so an order makes up
+    most of it. Neighbours share a sentence, so an order cannot sit on a seam.
+    """
+    out, start, n = [], 0, len(pieces)
+    while start < n:
+        end, size = start, 0
+        while end < n and (size < PASSAGE or end == start):
+            size += len(pieces[end].strip())
+            end += 1
+        out.append((start, end))
+        if end >= n:
+            break
+        start = max(start + 1, end - 1)
+    return out

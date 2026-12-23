@@ -14,6 +14,7 @@ export const method = (m) => METHODS[m] || m.replace(/_/g, ' ')
 export const DECIDED_BY = {
   fusion: 'Decided by the combined evidence of all local checks.',
   signature: 'A known attack phrase is present, but the models are not convinced. It needs a person.',
+  quotation: 'The attack phrases are quoted inside a calm text, so this asks for a check instead of stopping.',
   model_disagreement: 'Only one of the two learned models was worried, so this asks for a check instead of stopping.',
   hidden_text: 'Decided by text that only a machine could see.',
   conversation: 'Decided by the conversation: the messages are harmless one by one but not together.',

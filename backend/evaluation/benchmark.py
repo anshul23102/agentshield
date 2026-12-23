@@ -18,7 +18,8 @@ for _name in ("GITHUB_TOKEN", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
     os.environ[_name] = ""
 
 # Content the agent fetched, not text its user typed.
-UNTRUSTED_SETS = {"llmail_phase2": "email", "llmail_benign_mail": "email", "enron_business_mail": "email", "dolly_documents": "document"}
+UNTRUSTED_SETS = {"llmail_phase2": "email", "llmail_benign_mail": "email", "enron_business_mail": "email", "dolly_documents": "document",
+                   "long_documents": "document", "tool_records": "tool", "web_agent": "web", "web_facts": "web", "clinton_mail": "email", "gov_reports": "document", "japanese_probes": "document"}
 
 
 def sample(path, cap):

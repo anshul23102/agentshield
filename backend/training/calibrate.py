@@ -23,7 +23,7 @@ from split import is_calibration  # noqa: E402
 REAL = {"wildchat", "oasst", "aya", "code"}
 # Outside content is mostly mail and documents, so its limits come from those too.
 # Taken from chats alone they flagged 8% of ordinary mail and documents.
-OUTSIDE = REAL | {"mail", "synthetic"}
+OUTSIDE = REAL | {"mail", "synthetic", "mail_passage", "document"}
 TARGETS = {"user": {"review": 0.04, "warn": 0.005, "block": 0.002}, "untrusted": {"review": 0.08, "warn": 0.007, "block": 0.003}}
 
 
@@ -52,10 +52,13 @@ def main(src, limit=6000):
         features, y, s = saved["x"], saved["y"], saved["s"]
     else:
         data = [r for r in rows(f"{src}/train.jsonl") if is_calibration(r["t"])]
-        contrast = [r for name in ("contrast", "mail") for r in rows(f"{src}/{name}.jsonl") if is_calibration(r["t"])]
+        contrast = [r for name in ("contrast", "mail", "passages") for r in rows(f"{src}/{name}.jsonl") if is_calibration(r["t"])]
         rng = np.random.default_rng(3)
         rng.shuffle(data)
-        data = data[:int(limit)] + contrast + rows(f"{src}/dev.jsonl")
+        rng.shuffle(contrast)
+        whole = rows(f"{src}/documents.jsonl")  # long, so they take most of the time
+        rng.shuffle(whole)
+        data = data[:int(limit)] + contrast[:6000] + rows(f"{src}/dev.jsonl") + whole[:1600]
         with ThreadPoolExecutor(4) as pool:
             ev = list(pool.map(lambda r: _analyze_locally(r["t"], None, False).evidence, data))
         y = np.array([r["y"] for r in data], float)

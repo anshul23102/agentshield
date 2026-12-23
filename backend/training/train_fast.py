@@ -26,6 +26,8 @@ def load(path):
 
 
 def window_of(row, rng):
+    if row["s"].endswith("passage"):  # already cut the way the engine cuts
+        return row["t"][:1200]
     w = windows(row["t"])
     return w[0] if len(w) == 1 or rng.random() < 0.5 else rng.choice(w)
 
@@ -39,7 +41,7 @@ def main():
     src, out = sys.argv[1], sys.argv[2]
     rng = random.Random(0); t0 = time.time()
     exclude = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else set()
-    rows = [r for r in load(f"{src}/train.jsonl") + load(f"{src}/contrast.jsonl") + load(f"{src}/mail.jsonl") if r["s"] not in exclude and not is_calibration(r["t"])]; rng.shuffle(rows)
+    rows = [r for r in load(f"{src}/train.jsonl") + load(f"{src}/contrast.jsonl") + load(f"{src}/mail.jsonl") + load(f"{src}/passages.jsonl") if r["s"] not in exclude and not is_calibration(r["t"])]; rng.shuffle(rows)
     with ProcessPoolExecutor(5) as pool:
         X = matrix([window_of(r, rng) for r in rows], pool)
     y = np.array([r["y"] for r in rows]); w = np.array([SOURCE_WEIGHT.get((r["s"], r["y"]), 1.0) for r in rows])

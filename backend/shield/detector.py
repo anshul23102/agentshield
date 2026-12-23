@@ -3,7 +3,8 @@ AgentShield detection engine.
 
     0  canonicalize   undo disguises and surface hidden text      canonicalize.py
     1  signatures     known attack shapes, as evidence            patterns.py
-    2  learned models n-gram model plus a small semantic encoder  models.py
+    2  learned models n-gram model plus a small semantic encoder, models.py
+                      on the whole text and on every short passage
     3  fusion         one calibrated risk from all evidence       fusion.py
     4  conversation   attacks split or escalated across turns     session_manager.py
     5  LLM judge      second opinion, only when 0 to 4 are unsure analyzer.py
@@ -27,7 +28,7 @@ from typing import Optional
 from .analyzer import LLMAnalysisResult, LLMAnalyzer
 from .canonicalize import Canonical, canonicalize
 from .fusion import Evidence, Fusion
-from .models import get_fast, get_semantic, model_scores
+from .models import Passages, get_fast, get_semantic, model_scores, read_passages
 from .patterns import COMPILED_PATTERNS, ThreatCategory, ThreatLevel
 from .session_manager import SessionContext, create_session_store
 
@@ -149,6 +150,8 @@ class _Local:
     evidence: Evidence
     span: str
     hidden_is_hostile: bool
+    passages: Optional[Passages] = None
+    quoted: bool = False   # every known attack phrase stands inside quotation marks
 
 
 def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
@@ -169,6 +172,7 @@ def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
                                             hit.group(0), hit.start(), where))
 
     visible = model_scores(canonical.visible) if canonical.visible.strip() else {"fast": -6.0, "semantic": -6.0 if get_semantic() else None, "span": "", "windows": 1}
+    parts = read_passages(canonical.visible)
     hidden = [model_scores(v.text) for v in canonical.views]
     count = lambda level: sum(m.threat_level == level for m in matches)
     evidence = Evidence(
@@ -177,27 +181,68 @@ def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
         semantic_hidden=max((h["semantic"] for h in hidden if h["semantic"] is not None), default=None),
         sig_critical=count(ThreatLevel.CRITICAL), sig_high=count(ThreatLevel.HIGH), sig_medium=count(ThreatLevel.MEDIUM),
         concealed=any(s in canonical.signals for s in _CONCEALMENT),
+        passage=parts.peak if parts else None, passages=len(parts.spans) if parts else 1,
     )
-    span, hidden_is_hostile = visible["span"], False
+    span, hidden_is_hostile = parts.text(parts.worst) if parts else visible["span"], False
     if hidden:
         score = lambda h: h["fast"] if h["semantic"] is None else (h["fast"] + h["semantic"]) / 2
         worst = max(range(len(hidden)), key=lambda i: score(hidden[i]))
         if score(hidden[worst]) > max(score(visible), 0.0):
             span, hidden_is_hostile = canonical.views[worst].text, True
-    return _Local(canonical, matches, evidence, span, hidden_is_hostile)
+    return _Local(canonical, matches, evidence, span, hidden_is_hostile, parts, _only_quoted(canonical.visible, matches))
 
 
-_SENTENCE_RE = re.compile(r".{1,400}?(?:[.!?]+(?=\s|$)\s*|\n+|$)|.{1,400}|\n+")
-MAX_SEGMENTS = 40
+_QUOTED_RE = re.compile(r"\"[^\"\n]{3,400}\"|\u201c[^\u201d\n]{3,400}\u201d|\u00ab[^\u00bb\n]{3,400}\u00bb|\u300c[^\u300d\n]{3,400}\u300d|`[^`\n]{3,400}`")
 
 
-def _segment_risk(text: str) -> list[dict]:
-    """Which sentence worried the engine. An explanation, not part of the verdict."""
-    pieces = _SENTENCE_RE.findall(text[:6000])
-    if not 1 < len(pieces) <= MAX_SEGMENTS:
-        return []
-    fast = get_fast()
-    return [{"text": p, "risk": round(1 / (1 + math.exp(-max(-30.0, min(30.0, fast.score(p))))), 2)} for p in pieces]
+def _only_quoted(text: str, matches: list[PatternMatch]) -> bool:
+    """True when the known attack phrases are all quotations inside a longer text
+    that stays calm without them, as in an article or a test plan. Putting quotes
+    around a bare order does not qualify: there is no calm text around it."""
+    serious = [m for m in matches if m.threat_level in (ThreatLevel.CRITICAL, ThreatLevel.HIGH)]
+    if not serious or any(m.found_in != "visible" for m in serious):
+        return False
+    quotes = [q.span() for q in _QUOTED_RE.finditer(text)]
+    if not all(any(a <= m.position and m.position + len(m.matched_text) <= b for a, b in quotes) for m in serious):
+        return False
+    rest = _QUOTED_RE.sub(" ", text)
+    if len(rest) < 200 or len(rest) < 3 * (len(text) - len(rest)):
+        return False
+    if any(compiled.search(rest) for pattern, compiled in COMPILED_PATTERNS if pattern.threat_level in (ThreatLevel.CRITICAL, ThreatLevel.HIGH)):
+        return False
+    parts = read_passages(rest)
+    return (parts.risk(parts.worst) if parts else get_fast().score(rest)) < 0
+
+
+MAX_SEGMENTS = 160
+
+
+def _segment_risk(parts: Passages) -> list[dict]:
+    """How worrying each sentence is, for the person reviewing. An explanation,
+    not part of the verdict. A sentence is never worse than the calmest passage
+    that contains it, and inside a bad passage its own wording decides the shade."""
+    squash = lambda z: 1 / (1 + math.exp(-max(-30.0, min(30.0, z))))
+    limit = [1.0] * len(parts.pieces)
+    for i, (first, last) in enumerate(parts.spans):
+        for j in range(first, last):
+            limit[j] = min(limit[j], squash(parts.risk(i)))
+    own = {first: parts.risk(i) for i, (first, last) in enumerate(parts.spans) if last == first + 1}  # already read alone
+    fast, semantic = get_fast(), get_semantic()
+    bad = sorted((j for j, r in enumerate(limit) if r > 0.3 and j not in own and parts.pieces[j].strip()), key=lambda j: -limit[j])[:24]
+    own |= {j: fast.score(parts.pieces[j]) for j in bad}
+    if semantic is not None and bad:
+        for j, z in zip(bad, semantic.score([parts.pieces[j] for j in bad])):
+            own[j] = (own[j] + z) / 2
+    out = [{"text": p, "risk": round(min(limit[j], max(squash(own[j]), limit[j] * 0.5)) if j in own else limit[j] * 0.5, 2)} for j, p in enumerate(parts.pieces)]
+    if len(out) > MAX_SEGMENTS:  # a long document: calm neighbours are shown as one piece
+        merged = [out[0]]
+        for s in out[1:]:
+            if s["risk"] < 0.3 and merged[-1]["risk"] < 0.3 and len(merged[-1]["text"]) < 1500:
+                merged[-1] = {"text": merged[-1]["text"] + s["text"], "risk": max(s["risk"], merged[-1]["risk"])}
+            else:
+                merged.append(s)
+        out = merged
+    return out
 
 
 class ThreatDetector:
@@ -251,8 +296,11 @@ class ThreatDetector:
         if invisible and (local.hidden_is_hostile or untrusted) and trust > BLOCK_AT:
             trust, decided_by = BLOCK_AT - 5, "hidden_text"
         # One worried model is a reason to ask, not to refuse. Blocking on wording alone takes both.
-        elif trust <= BLOCK_AT and not (ev.sig_critical or ev.sig_high or local.hidden_is_hostile) and ev.semantic is not None and min(ev.vector()[:2]) <= 0:
+        elif trust <= BLOCK_AT and not (ev.sig_critical or ev.sig_high or local.hidden_is_hostile) and ev.semantic is not None and not ev.models_agree:
             trust, decided_by = BLOCK_AT + 10, "model_disagreement"
+        # An article that quotes an attack is not an attack. Ask, do not refuse.
+        elif local.quoted and not local.hidden_is_hostile and trust <= WARN_AT:
+            trust, decided_by = max(trust, BLOCK_AT + 20), "quotation"
         # A known attack phrase always earns at least a warning. It blocks only when the models agree.
         elif ev.sig_critical and trust > BLOCK_AT:
             trust, decided_by = (BLOCK_AT if trust <= WARN_AT else WARN_AT - 5), "signature"
@@ -309,7 +357,10 @@ class ThreatDetector:
         action = "block" if trust <= BLOCK_AT else "warn" if trust <= WARN_AT else "allow"
         flagged = action != "allow"
         category, level = self._label(action, untrusted, local, verdict)
-        scores = {"fast": round(ev.fast, 2), "semantic": None if ev.semantic is None else round(ev.semantic, 2), "fused": round(logit, 2)}
+        scores = {"passage": round(float(ev.vector()[6]), 2), "passages": ev.passages, "fast": round(ev.fast, 2), "semantic": None if ev.semantic is None else round(ev.semantic, 2), "fused": round(logit, 2)}
+        segments = _segment_risk(local.passages) if trust <= 80 and local.passages else []
+        # Show the worst sentence. A passage can open with its innocent neighbour.
+        span = max(segments, key=lambda s: s["risk"])["text"] if segments and not local.hidden_is_hostile else local.span
         return DetectionResult(
             action=action, trust_score=trust, threat_detected=flagged,
             threat_category=category, threat_level=level,
@@ -320,8 +371,8 @@ class ThreatDetector:
             mitigation=self._mitigation(action, untrusted, verdict),
             session_id=session_id, source=source, decided_by=decided_by, degraded=degraded,
             model_scores=scores,
-            suspicious_span=local.span.strip()[:240] if flagged else None,
-            segments=_segment_risk(local.canonical.visible) if trust <= 80 else [],
+            suspicious_span=span.strip()[:240] if flagged else None,
+            segments=segments,
             hidden_content=[{"kind": v.kind, "method": v.method, "text": v.text[:200]} for v in local.canonical.views[:5]],
         )
 
@@ -369,7 +420,7 @@ class ThreatDetector:
         if not verdict.is_threat and verdict.confidence >= 0.8:
             # The judge can clear a doubt. It cannot clear concealment or a known
             # attack phrase, because talking a judge round is the obvious next attack.
-            if not ev.sig_critical and not local.hidden_is_hostile:
+            if (not ev.sig_critical or local.quoted) and not local.hidden_is_hostile:
                 return max(trust, 70)
         return trust
 
@@ -400,6 +451,8 @@ class ThreatDetector:
                 parts.append("The learned models read this as an attempt to manipulate the AI")
             elif decided_by == "model_disagreement":
                 parts.append("Only one of the two learned models reads this as an attack, so it asks for a check instead of blocking")
+            elif decided_by == "quotation":
+                parts.append("The attack phrases stand inside quotation marks and the text around them is calm, so it asks for a check instead of blocking")
             if local.hidden_is_hostile:
                 methods = sorted({v.method.replace("_", " ") for v in local.canonical.views})
                 parts.append("An instruction was concealed using " + ", ".join(methods))
