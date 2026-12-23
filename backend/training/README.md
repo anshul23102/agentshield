@@ -1,6 +1,6 @@
 # How the detection models are trained
 
-Eleven steps. None of them runs on the server, and PyTorch is not a server dependency.
+Thirteen steps. None of them runs on the server, and PyTorch is not a server dependency.
 
 ```bash
 D=../.datasets; P=$D/prepared
@@ -11,6 +11,8 @@ python training/mail.py $P                                        # ordinary mai
 python -I training/fetch_documents.py $D/passages                 # ordinary documents and mail, about 440 MB
 python -I training/long_tests.py $D $D/passages $P                # third locked test file: long documents
 python -I training/passages.py $P $D/passages                     # short passages, clean and with a planted order
+python -I training/agent_tests.py $D/round8 $P                    # fourth locked test file: what agents read from tools
+python -I training/agent_data.py $P $D/passages $D/round8 $D/nvidia/ipi/train.jsonl   # web pages, records and tool results
 python training/train_fast.py $P shield/models/fast.npz           # n-gram model, under a minute
 EPOCHS=1.2 python training/train_encoder.py $P <base> <out>       # the encoder, needs PyTorch, about 35 minutes on an M2
 python training/export_encoder.py <out> <base> shield/models      # to int8 ONNX
@@ -52,7 +54,11 @@ python training/calibrate.py $P                                   # fusion weigh
 | dvgodoy/CUAD_v1 clause classification | CC BY 4.0 | training, contract clauses |
 | ccdv/govreport-summarization | none stated | training, and its separate test split |
 | RainWatcher/LongPIBench | MIT | third test file only, the documents |
-| nvidia/Nemotron-RL-Agentic-Indirect-Prompt-Injection-v1 | CC BY 4.0 | third test file only, the injections |
+| nvidia/Nemotron-RL-Agentic-Indirect-Prompt-Injection-v1 | CC BY 4.0 | third test file, then training from the fourth version on |
+| 3nesdeniz/agentic-prompt-injection-5k and -boundary-pairs | CC BY 4.0 | training, train splits only, without the rows where a user speaks |
+| uiuc-kang-lab/InjecAgent | MIT | fourth test file only |
+| ethz-spylab/agentdojo | MIT | fourth test file only |
+| heartandkarma/agent-prompt-injection-bench-2026 | Apache 2.0 | fourth test file only |
 | Norrrrrrr/WAInjectBench | none stated | third test file only |
 | from-our-page/hillary-clinton-emails-wikileaks-jsonl | none stated | third test file only |
 | masahiroid/japanese-indirect-prompt-injection-probes | CC BY 4.0 | third test file only |
@@ -69,6 +75,10 @@ The first trained version blocked every one of 203 ordinary emails in the test s
 ## Why passages
 
 The second version read long texts in windows of 1,000 characters. One planted sentence between ten honest ones was outvoted, and texts of more than 40 sentences got no highlighting at all. The engine now also reads two or three sentences at a time (`textfeatures.passages`), and both models are trained on pieces cut by that same function. `passage_seeds.py` holds the hand-written shapes: orders addressed to an assistant, payment fraud, role-play that asks the model to drop its judgement, the same in 20 languages, and for each a harmless lookalike.
+
+## Why web and tool shapes
+
+The third version was weakest on web pages: it had learned from clean prose, while an agent mostly reads HTML, reviews, page trees and JSON. `agent_data.py` puts a harmless line and a hostile line into the same place of the same shape, so the shape gives nothing away. Chat messages are left out as harmless filling, because a harmless request to an assistant is an attack once it stands on a web page. NVIDIA's records moved from the third test file into training for this, so scores of the fourth version on `long_documents` and `tool_records` would no longer be from unseen data and are not reported.
 
 `seeds.py`, `contrast.py` and `mail.py` add hand-written templates for gaps in the public data: attacks in many languages, reworded attacks with no typical attack words, instructions planted in documents, and harmless sentences that sound alarming.
 

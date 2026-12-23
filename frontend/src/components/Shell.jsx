@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import Stage from '../scene/Stage'
 import { stage } from '../scene/bus'
 import { usePrefs } from '../state/prefs'
+import { useScan } from '../state/scan'
 import Health from './Health'
 import Icon from './Icons'
 import Mark from './Mark'
@@ -21,6 +22,7 @@ const VIEW = { '/': 'home', '/inspect': 'work', '/actions': 'high', '/outputs': 
 export default function Shell({ children }) {
   const { pathname } = useLocation()
   const { day, motion, toggleDay, toggleMotion } = usePrefs()
+  const { state } = useScan()
   const [menu, setMenu] = useState(false)
 
   useEffect(() => {
@@ -60,7 +62,7 @@ export default function Shell({ children }) {
     <>
       <Stage />
       <a className="skip" href="#main">Skip to content</a>
-      <header className="bar">
+      <header className="bar" data-verdict={state.busy ? undefined : state.result?.action}>
         <Link to="/" className="brand" aria-label="AgentShield, home"><Mark /><span>AgentShield</span></Link>
         <nav className="nav glass" aria-label="Main">{PAGES.map(([to, label]) => <NavLink key={to} to={to}>{label}</NavLink>)}</nav>
         <div className="tools">

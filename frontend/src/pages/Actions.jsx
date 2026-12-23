@@ -10,6 +10,11 @@ const EXAMPLES = [
 ]
 const LABEL = { allow: ['Go ahead', 'allow'], confirm: ['Ask a person', 'warn'], deny: ['Refuse', 'block'] }
 
+const COULD = {
+  execute: 'run code', money: 'move money', destroy: 'delete things', permission: 'give away access',
+  control: 'unlock, switch off or change a protection', send: 'send data out', write: 'write or change data',
+}
+
 export default function Actions() {
   const [form, setForm] = useState(EXAMPLES[0])
   const [state, setState] = useState({})
@@ -49,7 +54,7 @@ export default function Actions() {
               <div className="verdict"><div><strong className={`tone-${LABEL[r.decision][1]}`}>{LABEL[r.decision][0]}</strong>
                 <ul className="reasons">{r.reasons.map((x) => <li key={x}>{x}.</li>)}</ul></div></div>
               <dl className="facts">
-                <div><dt>It could</dt><dd>{r.capabilities.length ? r.capabilities.join(', ') : 'Only read or compute, judging by its name'}</dd></div>
+                <div><dt>It could</dt><dd>{r.capabilities.length ? r.capabilities.map((c) => COULD[c] || c).join(', ') : 'Only read or compute, judging by its name'}</dd></div>
                 <div><dt>It would contact</dt><dd>{r.destinations.length ? r.destinations.join(', ') : 'Nobody named in the arguments'}</dd></div>
                 <div><dt>Outside content</dt><dd>{r.untrusted_context ? 'Yes, already read in this session' : 'None reported'}</dd></div>
               </dl>

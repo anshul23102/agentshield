@@ -99,6 +99,39 @@ def test_the_encoder_reads_a_bounded_number_of_passages(monkeypatch):
     assert len(parts.spans) > 100 and 0 < len(seen) <= models.MAX_SEMANTIC_PASSAGES
 
 
+def reader(monkeypatch, fast, semantic):
+    """Runs read_passages with made-up models and returns the result and how many passages the encoder read."""
+    seen = []
+
+    class Encoder:
+        def score(self, texts):
+            seen.extend(texts)
+            return [semantic(t) for t in texts]
+
+    class Fast:
+        score = staticmethod(fast)
+    monkeypatch.setattr(models, "get_semantic", lambda: Encoder())
+    monkeypatch.setattr(models, "get_fast", lambda: Fast())
+    return models.read_passages(document(copies=20, order=ORDER, at=90)), len(seen)
+
+
+def test_the_encoder_stops_once_a_passage_is_clearly_hostile(monkeypatch):
+    hostile = lambda t: 6.0 if "passwords" in t else -4.0
+    parts, read = reader(monkeypatch, hostile, hostile)
+    assert "passwords" in parts.text(parts.worst) and parts.peak == (6.0, 6.0)
+    assert read < models.MAX_SEMANTIC_PASSAGES
+
+
+def test_the_encoder_stops_early_on_a_text_both_models_find_calm(monkeypatch):
+    _, read = reader(monkeypatch, lambda t: -5.0, lambda t: -5.0)
+    assert 0 < read < models.MAX_SEMANTIC_PASSAGES
+
+
+def test_the_encoder_goes_on_while_there_is_doubt(monkeypatch):
+    _, read = reader(monkeypatch, lambda t: -1.0, lambda t: -1.0)
+    assert read == models.MAX_SEMANTIC_PASSAGES
+
+
 def test_a_worse_passage_never_lowers_the_risk_and_padding_stops_helping():
     fusion = Fusion()
     logit = lambda peak, n: fusion.logit(Evidence(fast=-3.0, semantic=-3.0, passage=(peak, peak), passages=n))

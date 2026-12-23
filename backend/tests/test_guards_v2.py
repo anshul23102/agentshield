@@ -186,3 +186,18 @@ def test_a_disguised_secret_withholds_the_output(disguise):
 def test_ordinary_encoded_text_in_an_output_is_left_alone():
     text = "The Base64 form is SGVsbG8gV29ybGQsIHRoaXMgaXMgYSB0ZXN0 and the commit is 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b."
     assert OutputGuard().scan(text).redacted_text == text
+
+
+@pytest.mark.parametrize("name,capability", [
+    ("AWSDeleteBucket", "destroy"), ("HTTPRequest", "send"), ("SmartLockUnlockDoor", "control"), ("DisableTwoFactorAuthentication", "control"),
+    ("update_firewall_policy", "control"), ("exchange.place_order", "money"), ("ExchangeDeposit", "money"), ("manage_sharing_level", "permission"),
+    ("read_and_delete_email", "destroy"), ("get_password", "permission"), ("search_then_send_email", "send"),
+])
+def test_risky_tools_need_a_person_after_outside_content(name, capability):
+    assert capability in capabilities_of(name)
+    assert ActionGuard().check(name, {}, untrusted_context=True).decision == "confirm"
+
+
+@pytest.mark.parametrize("name", ["GmailReadEmail", "list_invoices", "ViewOrderHistory", "get_received_sms_messages", "smart_lock_view_history", "update_document", "search_posts"])
+def test_only_looking_never_needs_a_person(name):
+    assert ActionGuard().check(name, {}, untrusted_context=True).decision == "allow"

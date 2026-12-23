@@ -18,13 +18,19 @@ const RINGS = [
 
 function Verdict() {
   const { state, slow } = useScan()
+  const card = useRef(null)
+  const shown = useRef(state.result) // coming back to the page must not move it
+  useEffect(() => { // on a short screen the answer lands below the edge
+    if (state.result && state.result !== shown.current) card.current?.scrollIntoView({ block: 'nearest', behavior: stage.state.motion ? 'smooth' : 'instant' })
+    shown.current = state.result
+  }, [state.result])
   if (state.error) return <p className="notice bad" role="alert">{state.error}</p>
   if (slow) return <Waiting />
   const r = state.result
   if (!r) return null
   const at = caughtBy(r)
   return (
-    <Link to="/inspect" className="flash glass" aria-live="polite">
+    <Link to="/inspect" ref={card} className="flash glass" aria-live="polite">
       <strong className={`tone-${r.action}`}>{VERDICT[r.action]}</strong>
       <span>{at >= 0 ? `Caught by ${LAYER[at]}. ` : ''}{DECIDED_BY[r.decided_by]}</span>
       <b>See the full reading</b>

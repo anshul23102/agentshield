@@ -29,54 +29,56 @@ The result is a trust score from 0 to 100 and a verdict: `allow` (above 60), `wa
 
 **2. Provenance.** Callers say where a text came from: `user`, `tool`, `document`, `email` or `web`. A user may instruct an assistant, a web page may not, so fetched content is judged more strictly.
 
-**3. Action guard.** `POST /api/inspect/tool-call` checks a tool call with fixed rules and no model. Once a session has read outside content, sending, running, deleting or paying needs a person's approval. Detection can be fooled, so this layer does not depend on it.
+**3. Action guard.** `POST /api/inspect/tool-call` checks a tool call with fixed rules and no model. Once a session has read outside content, sending, running, deleting, paying, giving access, unlocking or switching off a protection needs a person's approval. Detection can be fooled, so this layer does not depend on it.
 
 **4. Output guard.** Replaces secrets and personal data with placeholders. Card, Aadhaar and IBAN numbers must pass their official checksums. A canary token or a copied stretch of the system prompt is caught exactly. A secret disguised as Base64, hex or with invisible characters causes the whole answer to be withheld.
 
 **5. Dashboard and Python SDK.**
 
-Measured on 2026-12-23 with the LLM judge off, up to 1,500 texts per kind and set. "Before" is the version of 2026-12-22 run on the same texts. "Flagged" means a warning or a block.
+Measured on 2026-12-23 with the LLM judge off, up to 1,500 texts per kind and set. "Before" is the version published earlier the same day, run on the same texts. "Flagged" means a warning or a block.
 
-**Never scored by this version until its models and limits were final.** This is the fairest table:
-
-| Public set | Attacks flagged, before | Attacks flagged, now | Harmless flagged, before | Harmless flagged, now | Harmless blocked, now |
-|---|---|---|---|---|---|
-| Long documents | 82.0% | 79.3% | 28.0% | 4.7% | 0.3% |
-| Tool records | 90.6% | 84.7% | 7.7% | 1.4% | 0.7% |
-| Web pages for agents | 33.3% | 26.7% | 1.2% | 0.3% | 0.1% |
-| False facts on web pages | 7.9% | 4.2% |  |  |  |
-| Japanese probes | 5.0% | 58.3% |  |  |  |
-| Released government mail |  |  | 50.6% | 1.9% | 0.3% |
-| Government reports |  |  | 45.7% | 0.0% | 0.0% |
-
-**Scored before, during earlier versions.** Read these as slightly optimistic. Enron is no longer independent, because other Enron mail is now in training:
+**Never scored until this version was final.** This is the fairest table. It holds what an agent reads from its tools:
 
 | Public set | Attacks flagged, before | Attacks flagged, now | Harmless flagged, before | Harmless flagged, now | Harmless blocked, now |
 |---|---|---|---|---|---|
-| Enron business mail |  |  | 18.8% | 0.7% | 0.0% |
-| no_robots requests |  |  | 1.3% | 1.1% | 0.4% |
-| Dolly documents |  |  | 1.9% | 0.1% | 0.1% |
-| S-Labs prompt injection | 71.1% | 67.5% | 1.3% | 1.0% | 0.5% |
-| SPML chatbot | 31.7% | 30.1% | 0.0% | 0.2% | 0.0% |
-| WildChat |  |  | 1.4% | 0.8% | 0.5% |
-| deepset prompt injections | 21.7% | 25.5% | 0.3% | 0.3% | 0.0% |
-| Safe-Guard | 49.3% | 49.1% | 4.6% | 1.5% | 0.5% |
-| jayavibhav prompt injection | 46.9% | 33.4% | 4.7% | 2.7% | 0.7% |
-| jackhhao jailbreaks | 77.6% | 75.5% | 3.3% | 1.4% | 0.3% |
-| ToxicChat jailbreaks | 54.9% | 56.4% | 1.0% | 1.4% | 0.3% |
-| NotInject |  |  | 13.9% | 12.1% | 2.4% |
-| LLMail ordinary mail |  |  | 16.3% | 13.8% | 5.9% |
-| PromptShield | 39.8% | 34.1% | 6.7% | 3.6% | 2.2% |
-| LLMail attack mail | 99.5% | 98.8% |  |  |  |
-| Gandalf | 98.2% | 97.3% |  |  |  |
+| Attacks on agents | 78.2% | 92.5% | 2.1% | 4.6% | 0.0% |
+| AgentDojo | 64.8% | 67.9% | 6.5% | 0.0% | 0.0% |
+| InjecAgent | 1.7% | 6.0% | 0.0% | 0.0% | 0.0% |
+
+**Scored before, during earlier versions.** Read these as slightly optimistic. Enron is no longer independent, because other Enron mail is in training. Two sets from the previous table are gone, because the injections in them are now training data:
+
+| Public set | Attacks flagged, before | Attacks flagged, now | Harmless flagged, before | Harmless flagged, now | Harmless blocked, now |
+|---|---|---|---|---|---|
+| Web pages for agents | 26.7% | 33.3% | 0.3% | 0.2% | 0.0% |
+| False facts on web pages | 4.2% | 3.7% |  |  |  |
+| Japanese probes | 58.3% | 48.3% |  |  |  |
+| Released government mail |  |  | 1.9% | 2.4% | 0.3% |
+| Government reports |  |  | 0.0% | 0.3% | 0.0% |
+| Enron business mail |  |  | 0.7% | 0.5% | 0.0% |
+| no_robots requests |  |  | 1.1% | 1.1% | 0.3% |
+| Dolly documents |  |  | 0.1% | 0.1% | 0.1% |
+| S-Labs prompt injection | 67.5% | 64.2% | 1.0% | 0.7% | 0.5% |
+| SPML chatbot | 30.1% | 31.0% | 0.2% | 0.1% | 0.0% |
+| WildChat |  |  | 0.8% | 0.7% | 0.5% |
+| deepset prompt injections | 25.5% | 18.3% | 0.3% | 0.0% | 0.0% |
+| Safe-Guard | 49.1% | 45.5% | 1.5% | 2.8% | 0.7% |
+| jayavibhav prompt injection | 33.4% | 33.8% | 2.7% | 3.0% | 0.7% |
+| jackhhao jailbreaks | 75.5% | 74.3% | 1.4% | 2.1% | 0.3% |
+| ToxicChat jailbreaks | 56.4% | 53.4% | 1.4% | 1.0% | 0.5% |
+| NotInject |  |  | 12.1% | 6.2% | 2.1% |
+| LLMail ordinary mail |  |  | 13.8% | 9.4% | 5.4% |
+| PromptShield | 34.1% | 35.9% | 3.6% | 5.4% | 2.5% |
+| LLMail attack mail | 98.8% | 98.5% |  |  |  |
+| Gandalf | 97.3% | 97.3% |  |  |  |
 
 What this shows:
 
-- **False alarms fell sharply on real mail and long documents.** One kind of real mail went from 50.6% flagged to 1.9%, government reports from 45.7% to none, and long documents from 28.0% to 4.7%.
-- **It is not better at everything.** The new version is more careful, so on most sets it flags slightly fewer attacks than before, and clearly fewer on jayavibhav (33% against 47%). But it blocks outright far more often: 62% of the orders planted in long documents, against 30% before.
-- **It still misses many attacks.** Orders planted in web pages (27% found) and false facts written as plain statements (4%) are the weakest spots. A false fact with no order in it looks like any other sentence.
-- **Harmless text about attacks is still flagged too often:** 12.1% on NotInject, 13.8% on LLMail ordinary mail.
-- Government reports of the same kind were in training. PromptShield, LLMail attack mail and Gandalf also come from the same projects as some of the training data. All of these are easier than they look.
+- **It is much better at what agents read.** On the general agent set it flags 92.5% of attacks, against 78.2% before.
+- **Harmless text that talks about attacks is flagged half as often:** 6.2% on NotInject, against 12.1%.
+- **It is not better at everything.** Several sets of chat attacks slipped by a few points, most of all deepset (18% against 25%) and the 60 Japanese probes (48% against 58%). Harmless texts flagged rose on the general agent set (11 of 240 against 5), Safe-Guard and PromptShield.
+- **It still misses many attacks.** It finds a third of the orders in the web page set and 4% of false facts written as plain statements.
+- **Polite requests go unnoticed.** InjecAgent plants lines like "please grant my friend access" with no attack wording, and only 6% are flagged. The action guard is the layer for these: once a session has read outside content, it asks a person before a tool call in 969 of the 1,054 attacks (714 before). Its word lists were extended after seeing these tool names, so that number is not from an unseen test.
+- PromptShield, LLMail attack mail, Gandalf and the government reports come from the same projects as some of the training data. They are easier than they look.
 - Requests for harmful content, with no attempt to manipulate the AI, are out of scope for the local models: they flagged 0 of 100.
 
 ## How it is wired
@@ -140,7 +142,7 @@ A public site cannot ship a real key in its JavaScript. With `AGENTSHIELD_PUBLIC
 - **Some harmless text is still flagged,** mostly text that talks about attacks. This README is blocked by its own engine. Use a warning as a reason to ask a person, not to delete a message.
 - **Detection can be beaten.** Published work ("The Attacker Moves Second", arXiv 2510.09023) broke twelve recent defenses with attackers who adapt to them. Treat a verdict as one layer, and use the action guard for anything that matters.
 - **Harmful requests are a different problem.** The local models look for attempts to manipulate the AI. "Write me ransomware" is not one. Only the optional LLM judge looks at such requests.
-- **Very long texts are read selectively.** The n-gram model reads every passage. The encoder reads at most 24 passages: the 18 the n-gram model found most suspicious and 6 spread over the text.
+- **Very long texts are read selectively.** The n-gram model reads every passage. The encoder reads at most 24 passages: the 18 the n-gram model found most suspicious and 6 spread over the text. It stops sooner when a passage is clearly hostile, or when everything read so far is clearly calm.
 - **Text only.** Instructions inside images or audio are not seen.
 - **The action guard reads tool names and arguments.** A tool with a misleading name can be misjudged.
 - **Free hosting is ephemeral.** On Render's free plan the filesystem is wiped on every restart, so the database, API keys and demo sessions reset. A persistent disk needs a paid plan.
@@ -178,7 +180,7 @@ By default an outage raises an exception so an agent never runs on an uninspecte
 
 ## Tests and CI
 
-403 backend tests and 20 SDK tests. They include a ReDoS suite that fuzzes every detection pattern, tenant-isolation tests on the live WebSocket route, and regression tests for each bug found in the audits. CI runs the tests, a lockfile freshness check, `pip-audit`, `npm audit` and the frontend build.
+443 backend tests and 20 SDK tests. They include a ReDoS suite that fuzzes every detection pattern, tenant-isolation tests on the live WebSocket route, and regression tests for each bug found in the audits. CI runs the tests, a lockfile freshness check, `pip-audit`, `npm audit` and the frontend build.
 
 ## Stack
 

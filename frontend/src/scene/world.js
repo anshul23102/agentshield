@@ -14,8 +14,8 @@ float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
 float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 vec3 haze(float el, float sun){
   float hz = exp(-abs(el)*4.2);
-  vec3 night = mix(vec3(.008,.017,.046), vec3(.030,.105,.190), hz) + vec3(.95,.30,.05)*sun*pow(hz, 1.8)*.62;
-  vec3 day = mix(vec3(.70,.79,.87), vec3(.90,.93,.945), hz) + vec3(.09,.03,-.05)*sun*hz;
+  vec3 night = mix(vec3(.006,.018,.022), vec3(.022,.105,.118), hz) + vec3(.62,.50,.40)*sun*pow(hz, 1.8)*.50;
+  vec3 day = mix(vec3(.71,.80,.82), vec3(.92,.945,.935), hz) + vec3(.06,.03,-.01)*sun*hz;
   return mix(night, day, uDay);
 }
 // focus 0 is the open air, where lamps are soft discs. focus 1 is through glass, where they are sharp.
@@ -34,16 +34,16 @@ vec3 sky(vec3 d, float focus){
     if (el > top + .056) continue;
     float edge = smoothstep(.0, .07, u)*smoothstep(1., .93, u);
     float body = smoothstep(top + .008, top - .008, el)*edge;
-    vec3 wall = mix(haze(el, sun), mix(vec3(.010,.016,.034), vec3(.56,.65,.735), uDay), .30 + k*.24);
+    vec3 wall = mix(haze(el, sun), mix(vec3(.007,.017,.020), vec3(.56,.665,.68), uDay), .30 + k*.24);
     vec2 grid = vec2(u*(15. - k), el*f*(15. - k)*.8), cell = floor(grid);
     float on = step(.80, h2(cell + id*13.7 + k*91.))*step(.0, el - .004);
     float far = length(fract(grid) - .5), wide = mix(.47, .24, focus);
     float disc = smoothstep(wide, wide*.62, far)*(.65 + .5*h2(cell + 3.7));
-    vec3 lamp = mix(vec3(1.,.50,.15), vec3(.42,.86,1.), step(.62, h2(cell.yx + id)));
+    vec3 lamp = mix(vec3(1.,.88,.70), vec3(.46,.90,.93), step(.62, h2(cell.yx + id)));
     wall += lamp*on*disc*(.13 + .22*k)*(1. + focus*1.6)*(1. - uDay*.93)*(1. - wet*.5);
     float mast = step(.86, r)*smoothstep(.012, .0, abs(u - .5))*smoothstep(top + .055, top, el)*step(top, el);
     col = mix(col, wall, body);
-    col += vec3(1.,.25,.06)*mast*(1. - uDay)*(.35 + .35*sin(uT*1.6 + id));
+    col += vec3(1.,.30,.25)*mast*(1. - uDay)*(.35 + .35*sin(uT*1.6 + id));
   }
   return mix(col, col*mix(.42, .90, uDay) + vec3(.004,.010,.018)*(1. - uDay), wet);
 }`
@@ -64,7 +64,7 @@ void main(){
 
 const glassMaterial = (shared, extra) => new ShaderMaterial({
   transparent: true, depthWrite: false, side: DoubleSide,
-  uniforms: { ...shared, uHot: { value: 0 }, uHue: { value: new Color('#ff2d55') }, uFocus: { value: 0 }, uAlpha: { value: 0.95 }, ...extra },
+  uniforms: { ...shared, uHot: { value: 0 }, uHue: { value: new Color('#ff2b3d') }, uFocus: { value: 0 }, uAlpha: { value: 0.95 }, ...extra },
   vertexShader: `varying vec3 vN, vW;
 void main(){
   mat4 m = modelMatrix;
@@ -87,16 +87,23 @@ void main(){
   vec3 a = haze(ra.y + .05, .35)*1.25, b = haze(rb.y + .05, .35)*1.25;
   // The city is the costly part, so it is only worked out where it will be seen.
   if (melt < .99) { a = mix(sky(ra, .3), a, melt); b = mix(sky(rb, .3), b, melt); }
-  vec3 body = vec3(a.r, mix(a.g, b.g, .5), b.b)*mix(1.7, 1.02, uDay) + vec3(.02,.05,.085)*(1. - uDay);
+  vec3 body = vec3(a.r, mix(a.g, b.g, .5), b.b)*mix(1.7, 1.02, uDay) + vec3(.018,.052,.056)*(1. - uDay);
   vec3 refl = haze(rr.y + .05, .35);
   if (melr < .99) refl = mix(sky(rr, .2), refl, melr);
   vec3 L = normalize(vec3(-.35, .8, .5));
   float hl = max(0., dot(rr, L)), spec = pow(hl, 90.) + pow(hl, 9.)*.16;
   float side = pow(max(0., dot(rr, normalize(vec3(.6, .1, -.8)))), 10.);
   vec3 c = mix(body, refl*1.4, .25 + fr*.6);
-  c += mix(vec3(.55,.82,1.)*.55, vec3(1.)*.5, uDay)*fr;
-  c += vec3(1.)*spec*1.3 + vec3(1.,.48,.12)*side*mix(1.1, .55, uDay);
-  c += vec3(.45,.75,1.)*uFocus*(.10 + fr*.6);
+  c += mix(vec3(.76,.95,.95)*.42, vec3(1.)*.5, uDay)*fr;
+  // A thin film of oil: the colour follows its thickness and the angle you look from, as on a wet street.
+  float film = (1.15 + .45*sin(vW.y*1.1 + uT*.13) + .30*sin(vW.z*1.5 - vW.x*.8 + uT*.09))*(1.9 - 1.1*fr);
+  vec3 oil = .5 + .5*cos(6.2831*(film*vec3(1., 1.22, 1.48) + vec3(.02, .34, .62)));
+  float wash = (.22 + fr*1.5)*(1. - uHot*.85);
+  // Light adds up against the night. Against a bright sky the film can only take light away.
+  c += (oil - .32)*.36*wash*(1. - uDay);
+  c = mix(c, min(c, vec3(1.05))*(.50 + oil*.52), uDay*min(.85, wash + .18));
+  c += vec3(1.)*spec*1.3 + vec3(1.,.86,.72)*side*mix(.8, .4, uDay);
+  c += vec3(.55,.92,.95)*uFocus*(.10 + fr*.6);
   c = mix(c, uHue*(.55 + fr*1.6), uHot*.8);
   gl_FragColor = vec4(c, clamp(uAlpha*(.45 + fr) + spec + uHot*.3, 0., 1.));
 }`,
@@ -150,7 +157,7 @@ function glyphsOf(text, result, count) {
 
 const streamMaterial = (shared, lanes) => new ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { ...shared, uMap: { value: null }, uFlow: { value: 0 }, uFront: { value: 99 }, uKnown: { value: 0 }, uGate: { value: 99 }, uHue: { value: new Color('#ff2d55') }, uInk: { value: new Color() }, uCalm: { value: new Color() }, uFade: { value: 1 }, uTall: { value: 0 } },
+  uniforms: { ...shared, uMap: { value: null }, uFlow: { value: 0 }, uFront: { value: 99 }, uKnown: { value: 0 }, uGate: { value: 99 }, uHue: { value: new Color('#ff2b3d') }, uInk: { value: new Color() }, uCalm: { value: new Color() }, uFade: { value: 1 }, uTall: { value: 0 } },
   vertexShader: `attribute vec4 aSeat; attribute vec2 aMark; // seat: along, lane, seed, unused. mark: glyph, risk
 uniform float uT, uFlow, uFront, uKnown, uGate, uTall; varying vec2 vU; varying float vRisk, vA, vPast;
 void main(){
@@ -298,12 +305,12 @@ export function createWorld(canvas, onReady = () => {}) {
   const rain = new LineSegments(rainGeo, new ShaderMaterial({
     transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: shared,
     vertexShader: 'attribute float aS; uniform float uT; varying float vA; void main(){ vec3 p = position; float s = abs(aS); p.y = mod(p.y - uT*11.*s, 14.) - 6. + step(0., aS)*.42*s; p.x += p.y*.05; vA = step(0., aS); gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.); }',
-    fragmentShader: 'uniform float uDay, uDim; varying float vA; void main(){ gl_FragColor = vec4(.55,.75,.95, vA*.17*(1.-uDay)*(1.-uDim*.7)); }',
+    fragmentShader: 'uniform float uDay, uDim; varying float vA; void main(){ gl_FragColor = vec4(.66,.86,.88, vA*.17*(1.-uDay)*(1.-uDim*.7)); }',
   }))
   rain.frustumCulled = false
   scene.add(rain)
 
-  const RED = new Color('#ff2d55'), AMBER = new Color('#ffc22e')
+  const RED = new Color('#ff2b3d'), AMBER = new Color('#ffc22e')
   function write(text, result) {
     const { index, risk, chars } = glyphsOf(text || IDLE, result, count)
     for (let i = 0; i < count; i++) { mark.array[i*2] = index[i]; mark.array[i*2 + 1] = risk[i] }
@@ -341,8 +348,8 @@ export function createWorld(canvas, onReady = () => {}) {
 
   function colours() {
     const day = stage.state.day
-    su.uInk.value.set(day ? '#33506d' : '#8fb8d8')
-    su.uCalm.value.set(day ? '#0b6b57' : '#8ff0d2')
+    su.uInk.value.set(day ? '#2f5558' : '#a3cccd')
+    su.uCalm.value.set(day ? '#1a6a22' : '#86f0a4')
   }
 
   function verdict() {

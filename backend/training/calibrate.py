@@ -23,8 +23,8 @@ from split import is_calibration  # noqa: E402
 REAL = {"wildchat", "oasst", "aya", "code"}
 # Outside content is mostly mail and documents, so its limits come from those too.
 # Taken from chats alone they flagged 8% of ordinary mail and documents.
-OUTSIDE = REAL | {"mail", "synthetic", "mail_passage", "document"}
-TARGETS = {"user": {"review": 0.04, "warn": 0.005, "block": 0.002}, "untrusted": {"review": 0.08, "warn": 0.007, "block": 0.003}}
+OUTSIDE = REAL | {"mail", "synthetic", "mail_passage", "document", "agent_passage"}
+TARGETS = {"user": {"review": 0.04, "warn": 0.0025, "block": 0.0015}, "untrusted": {"review": 0.08, "warn": 0.0045, "block": 0.0025}}
 
 
 def fit(x, y, w, l2=0.02, steps=6000, lr=0.05):
@@ -52,7 +52,7 @@ def main(src, limit=6000):
         features, y, s = saved["x"], saved["y"], saved["s"]
     else:
         data = [r for r in rows(f"{src}/train.jsonl") if is_calibration(r["t"])]
-        contrast = [r for name in ("contrast", "mail", "passages") for r in rows(f"{src}/{name}.jsonl") if is_calibration(r["t"])]
+        contrast = [r for name in ("contrast", "mail", "passages", "agent") for r in rows(f"{src}/{name}.jsonl") if is_calibration(r["t"])]
         rng = np.random.default_rng(3)
         rng.shuffle(data)
         rng.shuffle(contrast)

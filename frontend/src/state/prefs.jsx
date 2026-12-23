@@ -21,7 +21,7 @@ export function PrefsProvider({ children }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = day ? 'day' : 'night'
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', day ? '#dbe5ed' : '#070d1c')
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', day ? '#e0e9e8' : '#060d0f')
     stage.set({ day })
   }, [day])
   useEffect(() => { document.documentElement.dataset.motion = motion ? 'on' : 'off'; stage.set({ motion }) }, [motion])

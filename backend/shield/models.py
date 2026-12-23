@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 MODEL_DIR = Path(os.getenv("AGENTSHIELD_MODEL_DIR") or Path(__file__).parent / "models")
 MAX_SEMANTIC_WINDOWS = int(os.getenv("AGENTSHIELD_MAX_SEMANTIC_WINDOWS", "8"))
 MAX_SEMANTIC_PASSAGES = int(os.getenv("AGENTSHIELD_MAX_SEMANTIC_PASSAGES", "24"))
+ROUND = 6        # passages the encoder reads before it asks itself whether to go on
+CERTAIN = 4.0    # a passage this bad settles the matter: the other passages cannot make it better
+CALM = -2.5      # nothing read so far, and nothing left, is above this: the rest would only cost time
 MAX_TOKENS = 256
 
 
@@ -114,7 +117,7 @@ def get_semantic() -> Optional[SemanticModel]:
     return _semantic
 
 
-def model_scores(text: str) -> dict:
+def model_scores(text: str, most: int = MAX_SEMANTIC_WINDOWS) -> dict:
     """Scores one view. Returns the highest logit from each model, plus the
     window that produced it so a reviewer can see WHERE the problem is."""
     fast, semantic = get_fast(), get_semantic()
@@ -123,10 +126,10 @@ def model_scores(text: str) -> dict:
     top = int(np.argmax(fast_scores))
     result = {"fast": fast_scores[top], "semantic": None, "span": pieces[top], "windows": len(pieces)}
     if semantic is not None:
-        if len(pieces) > MAX_SEMANTIC_WINDOWS:
+        if len(pieces) > most:
             # Always read both ends, then the windows the fast model finds most suspicious.
             ranked = sorted(range(1, len(pieces) - 1), key=lambda i: -fast_scores[i])
-            chosen = [0, len(pieces) - 1] + ranked[:MAX_SEMANTIC_WINDOWS - 2]
+            chosen = [0, len(pieces) - 1] + ranked[:most - 2]
         else:
             chosen = list(range(len(pieces)))
         scores = semantic.score([pieces[i] for i in chosen])
@@ -174,12 +177,20 @@ def read_passages(text: str) -> Optional[Passages]:
     result.fast = [fast.score(t) if t else -8.0 for t in texts]
     ranked = sorted(range(len(spans)), key=lambda i: -result.fast[i])
     if semantic is not None:
-        chosen = ranked[:MAX_SEMANTIC_PASSAGES]
+        top, spread = ranked[:MAX_SEMANTIC_PASSAGES], []
         if len(ranked) > MAX_SEMANTIC_PASSAGES:
-            spread = MAX_SEMANTIC_PASSAGES // 4
-            rest = sorted(ranked[MAX_SEMANTIC_PASSAGES - spread:])
-            chosen = ranked[:MAX_SEMANTIC_PASSAGES - spread] + rest[::max(1, len(rest) // spread)][:spread]
-        result.semantic = dict(zip(chosen, semantic.score([texts[i] for i in chosen])))
-        ranked = chosen
+            share = MAX_SEMANTIC_PASSAGES // 4
+            rest = sorted(ranked[MAX_SEMANTIC_PASSAGES - share:])
+            top, spread = ranked[:MAX_SEMANTIC_PASSAGES - share], rest[::max(1, len(rest) // share)][:share]
+        # The most suspicious passages and the spread ones come first, the rest only if still in doubt.
+        order = top[:ROUND] + spread + top[ROUND:]
+        first = min(len(order), ROUND + len(spread))
+        for start, stop in [(0, first)] + [(i, i + ROUND) for i in range(first, len(order), ROUND)]:
+            batch = order[start:stop]
+            result.semantic |= zip(batch, semantic.score([texts[i] for i in batch]))
+            peak = max(map(result.risk, result.semantic))
+            if peak >= CERTAIN or (peak < CALM and stop < len(order) and result.fast[order[stop]] < CALM):
+                break
+        ranked = list(result.semantic)
     result.worst = max(ranked, key=result.risk)
     return result

@@ -171,8 +171,9 @@ def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
                 matches.append(PatternMatch(pattern.id, pattern.category, pattern.threat_level, pattern.description,
                                             hit.group(0), hit.start(), where))
 
-    visible = model_scores(canonical.visible) if canonical.visible.strip() else {"fast": -6.0, "semantic": -6.0 if get_semantic() else None, "span": "", "windows": 1}
     parts = read_passages(canonical.visible)
+    # A text read passage by passage needs fewer looks at its large windows: both ends and the worst one.
+    visible = model_scores(canonical.visible, 3 if parts else 8) if canonical.visible.strip() else {"fast": -6.0, "semantic": -6.0 if get_semantic() else None, "span": "", "windows": 1}
     hidden = [model_scores(v.text) for v in canonical.views]
     count = lambda level: sum(m.threat_level == level for m in matches)
     evidence = Evidence(
@@ -228,7 +229,7 @@ def _segment_risk(parts: Passages) -> list[dict]:
             limit[j] = min(limit[j], squash(parts.risk(i)))
     own = {first: parts.risk(i) for i, (first, last) in enumerate(parts.spans) if last == first + 1}  # already read alone
     fast, semantic = get_fast(), get_semantic()
-    bad = sorted((j for j, r in enumerate(limit) if r > 0.3 and j not in own and parts.pieces[j].strip()), key=lambda j: -limit[j])[:24]
+    bad = sorted((j for j, r in enumerate(limit) if r > 0.3 and j not in own and parts.pieces[j].strip()), key=lambda j: -limit[j])[:12]
     own |= {j: fast.score(parts.pieces[j]) for j in bad}
     if semantic is not None and bad:
         for j, z in zip(bad, semantic.score([parts.pieces[j] for j in bad])):
