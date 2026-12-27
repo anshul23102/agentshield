@@ -339,13 +339,16 @@ class ThreatDetector:
                 if combined_logit >= limits["block"] and combined_logit > logit + 2.0:
                     flags.append("attack_split_across_messages")
                     trust, decided_by = min(trust, 40), "conversation"
+            # A bad history makes a doubtful text more doubtful, but when the models
+            # disagree it must still go to the judge instead of being refused unasked.
+            floor = min(trust, BLOCK_AT + 1) if decided_by == "model_disagreement" else 0
             history = session.threat_score_history
             if len(history) >= 3 and trust < 80 and trust < history[-1] < history[-2] < history[-3]:
                 flags.append("escalating_threat_pattern")
-                trust = max(0, trust - 10)
+                trust = max(floor, trust - 10)
             if session.is_high_risk and trust <= 80:
                 flags.append("session_has_prior_attacks")
-                trust = max(0, trust - 10)
+                trust = max(floor, trust - 10)
             if session.message_count > 20 and session.elapsed_seconds < 60:
                 flags.append("high_message_rate_detected")
 

@@ -173,7 +173,7 @@ By default an outage raises an exception so an agent never runs on an uninspecte
 
 ## Tests and CI
 
-449 backend tests and 20 SDK tests. They include a ReDoS suite that fuzzes every detection pattern, tenant-isolation tests on the live WebSocket route, and regression tests for each bug found in the audits. CI runs the tests, a lockfile freshness check, `pip-audit`, `npm audit` and the frontend build.
+450 backend tests and 20 SDK tests. They include a ReDoS suite that fuzzes every detection pattern, tenant-isolation tests on the live WebSocket route, and regression tests for each bug found in the audits. CI runs the tests, a lockfile freshness check, `pip-audit`, `npm audit` and the frontend build.
 
 ## Stack
 
