@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from dotenv import load_dotenv
 
 from shield import ThreatDetector
@@ -30,6 +30,7 @@ from shield.patterns import ATTACK_PATTERNS, ThreatCategory, ThreatLevel, CATEGO
 from shield.output_guard import OutputGuard, LEAK_PATTERNS, LEAK_CATEGORY_STATS
 from shield.auth import require_api_key, ApiKeyRecord, create_api_key
 from shield.action_guard import ActionGuard
+from shield.canonicalize import readable_text
 from shield.leak_tripwires import mint_canary
 from shield.detector import STAGES
 from shield import shared_state
@@ -250,7 +251,8 @@ def require_admin(x_admin_key: Optional[str]):
     # secrets.compare_digest instead of `!=` - a plain string comparison
     # short-circuits on the first mismatched byte, which leaks the correct
     # key's length/prefix through response timing over many attempts.
-    if not x_admin_key or not secrets.compare_digest(x_admin_key, ADMIN_KEY):
+    # Bytes, because it refuses to compare strings that are not plain ASCII.
+    if not x_admin_key or not secrets.compare_digest(x_admin_key.encode(), ADMIN_KEY.encode()):
         raise HTTPException(403, "Invalid or missing admin key.")
 
 
@@ -755,16 +757,18 @@ async def websocket_live(websocket: WebSocket, ticket: Optional[str] = None):
 
 # ── Request / Response models ─────────────────────────────────────────────────
 
-SessionId = Annotated[str, Field(max_length=128)]
+# JSON can carry half a character ("\\ud800"), which nothing downstream can encode.
+Text = Annotated[str, AfterValidator(readable_text)]
+SessionId = Annotated[Text, Field(max_length=128)]
 
 
 class InspectRequest(BaseModel):
-    text: str
+    text: Text
     # Bounded on purpose: both values become dictionary/Redis keys and are
     # stored per session, and the request-size cap alone still allowed a
     # multi-megabyte session_id. FastAPI answers an over-long value with a 422.
     session_id: Optional[SessionId] = None
-    agent_name: Optional[Annotated[str, Field(max_length=64)]] = "default"
+    agent_name: Optional[Annotated[Text, Field(max_length=64)]] = "default"
     skip_llm: bool = False
     # Where the text came from. Content the agent fetched is held to a stricter
     # standard than something its own user typed.
@@ -776,21 +780,21 @@ class BatchInspectRequest(BaseModel):
 
 
 class OutputScanRequest(BaseModel):
-    text: str
+    text: Text
     redact: bool = True
     session_id: Optional[SessionId] = None
     # Optional: the agent's own system prompt. Used for this comparison only,
     # never stored or logged.
-    system_prompt: Optional[str] = Field(default=None, max_length=50_000)
+    system_prompt: Optional[Text] = Field(default=None, max_length=50_000)
 
 
 class ToolCallRequest(BaseModel):
-    tool_name: Annotated[str, Field(min_length=1, max_length=128)]
+    tool_name: Annotated[Text, Field(min_length=1, max_length=128)]
     arguments: dict = Field(default_factory=dict)
     session_id: Optional[SessionId] = None
     # Set this when the agent has read outside content that AgentShield did not see.
     untrusted_context: bool = False
-    allowed_domains: Optional[list[Annotated[str, Field(max_length=253)]]] = Field(default=None, max_length=200)
+    allowed_domains: Optional[list[Annotated[Text, Field(max_length=253)]]] = Field(default=None, max_length=200)
 
 
 # ── Core endpoints ────────────────────────────────────────────────────────────

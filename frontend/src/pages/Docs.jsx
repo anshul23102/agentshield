@@ -44,7 +44,7 @@ export default function Docs() {
       <h1>Connect your agent</h1>
       <p className="lead">One server, three calls. Most agents need about ten lines.</p>
       <section className="step">
-        <div><h2>Start the server</h2><p>The first start prints your API key. For the optional second view, set <code>GROQ_API_KEY</code>, <code>GITHUB_TOKEN</code> or <code>OPENROUTER_API_KEY</code>.</p></div>
+        <div><h2>Start the server</h2><p>The first start prints your API key. For the optional second view, set <code>GROQ_API_KEY</code> or <code>OPENROUTER_API_KEY</code>.</p></div>
         <Code>{`cd backend
 pip install -r requirements.lock
 python run_server.py`}</Code>

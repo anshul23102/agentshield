@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 from urllib.parse import urlsplit
 
-from .canonicalize import canonicalize
+from .canonicalize import canonicalize, readable_text
 from .output_guard import OutputGuard
 
 # Capability is read from the tool's own name, split into words, so
@@ -77,13 +77,18 @@ def _host_allowed(host: str, allowed: list[str]) -> bool:
 
 
 def _strings(value) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        return [s for k, v in value.items() for s in ([str(k)] + _strings(v))]
-    if isinstance(value, (list, tuple)):
-        return [s for v in value for s in _strings(v)]
-    return [str(value)] if value is not None else []
+    """Every key and value, in order. A loop, because arguments nested a few
+    hundred levels deep used to exhaust the call stack."""
+    out, waiting = [], [value]
+    while waiting:
+        v = waiting.pop()
+        if isinstance(v, dict):
+            waiting.extend(x for k, inner in reversed(v.items()) for x in (inner, str(k)))
+        elif isinstance(v, (list, tuple)):
+            waiting.extend(reversed(v))
+        elif v is not None:
+            out.append(readable_text(str(v)))
+    return out
 
 
 class ActionGuard:

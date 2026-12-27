@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { checkToolCall } from '../utils/api'
 import { problem } from '../utils/words'
 
@@ -18,6 +18,7 @@ const COULD = {
 export default function Actions() {
   const [form, setForm] = useState(EXAMPLES[0])
   const [state, setState] = useState({})
+  const latest = useRef(0) // a slow old answer must not replace a newer one
   const set = (k) => (e) => setForm({ ...form, name: '', [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
   async function check(f = form) {
@@ -27,9 +28,12 @@ export default function Actions() {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Error()
     } catch { setState({ error: 'The arguments are not a valid JSON object. Check for a missing quote or comma.' }); return }
     const domains = f.allowed.split(/[\s,]+/).filter(Boolean)
+    const id = ++latest.current
     setState((s) => ({ ...s, busy: true, error: null }))
-    try { setState({ result: await checkToolCall({ tool_name: f.tool, arguments: args, untrusted_context: f.tainted, allowed_domains: domains.length ? domains : null }), n: Date.now() }) }
-    catch (e) { setState({ error: problem(e) }) }
+    let next
+    try { next = { result: await checkToolCall({ tool_name: f.tool, arguments: args, untrusted_context: f.tainted, allowed_domains: domains.length ? domains : null }), n: id } }
+    catch (e) { next = { error: problem(e) } }
+    if (id === latest.current) setState(next)
   }
   const r = state.result
 

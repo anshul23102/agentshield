@@ -14,7 +14,7 @@ import sys
 import time
 from collections import defaultdict
 
-for _name in ("GITHUB_TOKEN", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+for _name in ("GROQ_API_KEY", "OPENROUTER_API_KEY"):
     os.environ[_name] = ""
 
 # Content the agent fetched, not text its user typed.

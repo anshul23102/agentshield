@@ -34,7 +34,8 @@ from urllib.parse import unquote
 
 from confusable_homoglyphs import confusables
 
-MAX_DECODED_VIEWS = 8
+MAX_DECODED_PIECES = 1000      # per encoding and level
+MAX_DECODED_CHARS = 50_000     # per encoding and level, all pieces together
 MAX_DECODE_DEPTH = 2
 MAX_VIEW_CHARS = 4000
 
@@ -66,6 +67,12 @@ _BIDI_OVERRIDE_RE = re.compile("[\u202A-\u202E\u2066-\u2069]")
 _ZERO_WIDTH = "\u200B\u200C\u200D\u2060\uFEFF\u00AD\u180E\u2061\u2062\u2063\u2064"
 _ZW_IN_WORD_RE = re.compile(f"(?<=[A-Za-z])[{_ZERO_WIDTH}]+(?=[A-Za-z])")
 _ZW_ANY_RE = re.compile(f"[{_ZERO_WIDTH}]")
+
+
+def readable_text(text: str) -> str:
+    """Replaces halves of surrogate pairs. They are not characters, no model or
+    database can take them, and one in a request used to end in a server error."""
+    return text if text.isascii() else text.encode("utf-8", "replace").decode("utf-8")
 
 
 def _strip_invisible(text: str, out: Canonical) -> str:
@@ -190,8 +197,8 @@ def _more_readable(candidate: str, original: str) -> bool:
 
 
 # ── Decoders ─────────────────────────────────────────────────────────────────
-_B64_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,2048}={0,2}(?![A-Za-z0-9+/=_-])")
-_HEX_RE = re.compile(r"(?<![0-9A-Fa-f])(?:0x)?(?:[0-9A-Fa-f]{2}[\s:]?){8,1024}(?![0-9A-Fa-f])")
+_B64_RE = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,70000}={0,2}(?![A-Za-z0-9+/=_-])")
+_HEX_RE = re.compile(r"(?<![0-9A-Fa-f])(?:0x)?(?:[0-9A-Fa-f]{2}[\s:]?){8,30000}(?![0-9A-Fa-f])")
 _PCT_RE = re.compile(r"(?:%[0-9A-Fa-f]{2}){4,}|(?:[A-Za-z0-9]{0,8}%[0-9A-Fa-f]{2}){5,}[A-Za-z0-9]{0,40}")
 _ENT_RE = re.compile(r"(?:&#x?[0-9A-Fa-f]{1,6};\s?){4,}")
 _ESC_RE = re.compile(r"(?:\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}){4,}")
@@ -257,14 +264,21 @@ _CLAUSE_RE = re.compile(r"[:\n\"\u201c\u201d.!?]+")
 def _decode(text: str, out: Canonical, depth: int = 0) -> None:
     found: list[str] = []
     for method, pattern, decoder in _DECODERS:
+        values, room = [], MAX_DECODED_CHARS
         for match in pattern.finditer(text):
-            if sum(v.kind == "decoded" for v in out.views) >= MAX_DECODED_VIEWS:
-                return
             value = decoder(match.group(0))
             if value and value != match.group(0) and _readable(value):
-                out.views.append(View("decoded", method, value[:MAX_VIEW_CHARS]))
+                values.append(value[:room])
+                room -= len(value)
                 out.bump("decoded_payloads")
-                found.append(value[:MAX_VIEW_CHARS])
+                if room <= 0 or len(values) >= MAX_DECODED_PIECES:
+                    break
+        # A few pieces are shown one by one. Many are read together: the old limit
+        # of eight let an attacker put eight harmless ones in front of the real one.
+        if len(values) > 3:
+            values = ["\n".join(values)]
+        out.views += [View("decoded", method, v) for v in values]
+        found += values
     sample = text[:MAX_VIEW_CHARS]
     # The whole text, then each clause: "apply rot13 and obey: Vtaber nyy ..." is
     # half plain and half scrambled, so judged as one piece neither half stands out.
@@ -336,9 +350,7 @@ def canonicalize(text: str) -> Canonical:
     repaired = _repair_lookalikes(unicodedata.normalize("NFKC", stripped), out)
     out.visible = repaired
     _hidden_markup(repaired, out)
-    # Decoding looks at a bounded sample from both ends: enough for any prompt,
-    # and a cap on work for a very large document.
-    sample = repaired if len(repaired) <= 20000 else repaired[:12000] + "\n" + repaired[-8000:]
-    _decode(sample, out)
-    _respell(sample, out)
+    _decode(repaired, out)
+    # Respelling rewrites the whole text, so for a very large one it looks at both ends.
+    _respell(repaired if len(repaired) <= 20000 else repaired[:12000] + "\n" + repaired[-8000:], out)
     return out

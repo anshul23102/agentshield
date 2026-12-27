@@ -10,6 +10,7 @@ worker B, so the escalating_threat_pattern behavioral flag only ever sees
 part of a multi-turn attack.
 """
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -162,8 +163,14 @@ class InMemorySessionStore:
                 del self._sessions[sid]
         # LRU eviction if at capacity
         if len(self._sessions) >= self._max_sessions:
-            oldest = sorted(self._sessions.items(), key=lambda x: x[1].last_activity)
-            for sid, _ in oldest[:100]:
+            # Make room at the expense of whoever holds the most sessions (ids start
+            # with the tenant). Dropping the oldest of all let one busy client push
+            # out another's sessions, and with them the note that an agent has read
+            # outside content, which is what the action guard relies on.
+            held = Counter(sid.partition(":")[0] for sid in self._sessions)
+            biggest = held.most_common(1)[0][0]
+            mine = [(ctx.last_activity, sid) for sid, ctx in self._sessions.items() if sid.partition(":")[0] == biggest]
+            for _, sid in sorted(mine)[:100]:
                 del self._sessions[sid]
 
 

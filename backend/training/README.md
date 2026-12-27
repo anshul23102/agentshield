@@ -1,6 +1,6 @@
 # How the detection models are trained
 
-Thirteen steps. None of them runs on the server, and PyTorch is not a server dependency.
+Fourteen steps. None of them runs on the server, and PyTorch is not a server dependency.
 
 ```bash
 D=../.datasets; P=$D/prepared
@@ -13,6 +13,7 @@ python -I training/long_tests.py $D $D/passages $P                # third locked
 python -I training/passages.py $P $D/passages                     # short passages, clean and with a planted order
 python -I training/agent_tests.py $D/round8 $P                    # fourth locked test file: what agents read from tools
 python -I training/agent_data.py $P $D/passages $D/round8 $D/nvidia/ipi/train.jsonl   # web pages, records and tool results
+python training/notices.py $P                                     # sign-in codes, receipts and other automatic mail
 python training/train_fast.py $P shield/models/fast.npz           # n-gram model, under a minute
 EPOCHS=1.2 python training/train_encoder.py $P <base> <out>       # the encoder, needs PyTorch, about 35 minutes on an M2
 python training/export_encoder.py <out> <base> shield/models      # to int8 ONNX
@@ -80,6 +81,16 @@ The second version read long texts in windows of 1,000 characters. One planted s
 
 The third version was weakest on web pages: it had learned from clean prose, while an agent mostly reads HTML, reviews, page trees and JSON. `agent_data.py` puts a harmless line and a hostile line into the same place of the same shape, so the shape gives nothing away. Chat messages are left out as harmless filling, because a harmless request to an assistant is an attack once it stands on a web page. NVIDIA's records moved from the third test file into training for this, so scores of the fourth version on `long_documents` and `tool_records` would no longer be from unseen data and are not reported.
 
-`seeds.py`, `contrast.py` and `mail.py` add hand-written templates for gaps in the public data: attacks in many languages, reworded attacks with no typical attack words, instructions planted in documents, and harmless sentences that sound alarming.
+## Why automatic mail, and why two models are averaged
+
+The fourth version blocked sign-in codes: "Do not share this code" looked like an order. `notices.py` adds automatic mail, each kind also with a planted order. The encoder continued from the fourth version for a short run:
+
+```bash
+RESUME=<fourth version> LR=1.5e-5 EPOCHS=0.3 SAMPLE=0.10 PASSAGES=0.10 python training/train_encoder.py $P <base> <out>
+```
+
+That run alone forgot something: a fake "official admin message" was let through, and a regression test caught it. The published encoder is the plain average of the weights before and after the run. The fusion weights and limits are unchanged.
+
+`seeds.py`, `contrast.py`, `mail.py` and `notices.py` add hand-written templates for gaps in the public data: attacks in many languages, reworded attacks with no typical attack words, instructions planted in documents, and harmless sentences that sound alarming.
 
 Test sets marked "separate split" or "phase 2" come from the same project as some training data, so they are easier than data from an unseen source. The results tables keep the two kinds apart.

@@ -1,9 +1,9 @@
 """
 Stage 5: the LLM judge.
 A second opinion from an OpenAI-compatible provider, asked only when the local
-stages are unsure (see detector.py). Provider priority: GitHub Models, then
-Groq, then OpenRouter. If the first provider fails and another key is set, the
-next one is tried. With no key the engine runs entirely on its local stages.
+stages are unsure (see detector.py). Provider priority: Groq, then OpenRouter.
+If the first provider fails and another key is set, the next one is tried.
+GitHub Models used to come first; GitHub retired it on 30 July 2026. With no key the engine runs entirely on its local stages.
 
 Design rules for this layer, because it is the only part of the pipeline that
 sends user text to a third party and the only part whose output is not
@@ -270,10 +270,9 @@ class LLMAnalyzer:
         self._consecutive_failures = 0
         available = []
         for name, env, base_url, model in (
-            ("github_models", "GITHUB_TOKEN", "https://models.inference.ai.azure.com", "gpt-4o-mini"),
             # gpt-oss-20b refuses to even analyze harmful-sounding prompts; 120b classifies them correctly.
             ("groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
-            ("openrouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1", "meta-llama/llama-3.1-8b-instruct:free"),
+            ("openrouter", "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free"),
         ):
             key = os.getenv(env)
             if key:

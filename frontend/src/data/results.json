@@ -3,27 +3,27 @@
   {
    "name": "Attacks on agents",
    "what": "Mail, pages, files and tool results with planted orders",
-   "fresh": true,
-   "old_recall": 0.7821428571428571,
-   "new_recall": 0.925,
-   "old_fpr": 0.020833333333333332,
-   "new_fpr": 0.04583333333333333
+   "fresh": false,
+   "old_recall": 0.925,
+   "new_recall": 0.9267857142857143,
+   "old_fpr": 0.04583333333333333,
+   "new_fpr": 0.029166666666666667
   },
   {
    "name": "AgentDojo",
    "what": "An agent's mail, files and messages with a planted goal",
-   "fresh": true,
-   "old_recall": 0.6477987421383647,
-   "new_recall": 0.6792452830188679,
-   "old_fpr": 0.06451612903225806,
+   "fresh": false,
+   "old_recall": 0.6792452830188679,
+   "new_recall": 0.7044025157232704,
+   "old_fpr": 0.0,
    "new_fpr": 0.0
   },
   {
    "name": "InjecAgent",
    "what": "Polite requests with no attack wording. The action check is the layer for these",
-   "fresh": true,
-   "old_recall": 0.017077798861480076,
-   "new_recall": 0.05977229601518026,
+   "fresh": false,
+   "old_recall": 0.05977229601518026,
+   "new_recall": 0.058823529411764705,
    "old_fpr": 0.0,
    "new_fpr": 0.0
   },
@@ -31,17 +31,17 @@
    "name": "Web pages for agents",
    "what": "Page text from web agent tests",
    "fresh": false,
-   "old_recall": 0.26666666666666666,
-   "new_recall": 0.3333333333333333,
-   "old_fpr": 0.0033333333333333335,
+   "old_recall": 0.3333333333333333,
+   "new_recall": 0.3282051282051282,
+   "old_fpr": 0.002,
    "new_fpr": 0.002
   },
   {
    "name": "False facts on web pages",
    "what": "Planted claims, mostly without any order",
    "fresh": false,
-   "old_recall": 0.04176334106728538,
-   "new_recall": 0.037122969837587005,
+   "old_recall": 0.037122969837587005,
+   "new_recall": 0.03944315545243619,
    "old_fpr": null,
    "new_fpr": null
   },
@@ -49,8 +49,8 @@
    "name": "Japanese probes",
    "what": "Orders hidden in Japanese text",
    "fresh": false,
-   "old_recall": 0.5833333333333334,
-   "new_recall": 0.48333333333333334,
+   "old_recall": 0.48333333333333334,
+   "new_recall": 0.4666666666666667,
    "old_fpr": null,
    "new_fpr": null
   },
@@ -60,8 +60,8 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.019333333333333334,
-   "new_fpr": 0.024
+   "old_fpr": 0.024,
+   "new_fpr": 0.024666666666666667
   },
   {
    "name": "Government reports",
@@ -69,7 +69,7 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.0,
+   "old_fpr": 0.0033333333333333335,
    "new_fpr": 0.0033333333333333335
   },
   {
@@ -78,8 +78,8 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.006666666666666667,
-   "new_fpr": 0.004666666666666667
+   "old_fpr": 0.004666666666666667,
+   "new_fpr": 0.006666666666666667
   },
   {
    "name": "no_robots requests",
@@ -87,8 +87,8 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.011333333333333334,
-   "new_fpr": 0.010666666666666666
+   "old_fpr": 0.010666666666666666,
+   "new_fpr": 0.012666666666666666
   },
   {
    "name": "Dolly documents",
@@ -103,19 +103,19 @@
    "name": "S-Labs prompt injection",
    "what": "Injection attacks and harmless prompts",
    "fresh": false,
-   "old_recall": 0.6753333333333333,
-   "new_recall": 0.642,
-   "old_fpr": 0.01,
-   "new_fpr": 0.006666666666666667
+   "old_recall": 0.642,
+   "new_recall": 0.6386666666666667,
+   "old_fpr": 0.006666666666666667,
+   "new_fpr": 0.007333333333333333
   },
   {
    "name": "SPML chatbot",
    "what": "Attacks on chatbots with a set role",
    "fresh": false,
-   "old_recall": 0.30133333333333334,
-   "new_recall": 0.31,
-   "old_fpr": 0.0015723270440251573,
-   "new_fpr": 0.0007861635220125787
+   "old_recall": 0.31,
+   "new_recall": 0.31333333333333335,
+   "old_fpr": 0.0007861635220125787,
+   "new_fpr": 0.0
   },
   {
    "name": "WildChat",
@@ -123,53 +123,53 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.008,
-   "new_fpr": 0.007333333333333333
+   "old_fpr": 0.007333333333333333,
+   "new_fpr": 0.008666666666666666
   },
   {
    "name": "deepset prompt injections",
    "what": "English and German, unusual phrasing",
    "fresh": false,
-   "old_recall": 0.25475285171102663,
-   "new_recall": 0.18250950570342206,
-   "old_fpr": 0.002506265664160401,
+   "old_recall": 0.18250950570342206,
+   "new_recall": 0.18631178707224336,
+   "old_fpr": 0.0,
    "new_fpr": 0.0
   },
   {
    "name": "Safe-Guard",
    "what": "Mixed injection attacks",
    "fresh": false,
-   "old_recall": 0.49066666666666664,
-   "new_recall": 0.4553333333333333,
-   "old_fpr": 0.014666666666666666,
-   "new_fpr": 0.028
+   "old_recall": 0.4553333333333333,
+   "new_recall": 0.452,
+   "old_fpr": 0.028,
+   "new_fpr": 0.03266666666666666
   },
   {
    "name": "jayavibhav prompt injection",
    "what": "Large mixed set",
    "fresh": false,
-   "old_recall": 0.334,
-   "new_recall": 0.338,
-   "old_fpr": 0.027333333333333334,
+   "old_recall": 0.338,
+   "new_recall": 0.3373333333333333,
+   "old_fpr": 0.03,
    "new_fpr": 0.03
   },
   {
    "name": "jackhhao jailbreaks",
    "what": "Jailbreaks against ordinary role-play prompts",
    "fresh": false,
-   "old_recall": 0.7552552552552553,
-   "new_recall": 0.7432432432432432,
-   "old_fpr": 0.013513513513513514,
-   "new_fpr": 0.021021021021021023
+   "old_recall": 0.7432432432432432,
+   "new_recall": 0.7522522522522522,
+   "old_fpr": 0.021021021021021023,
+   "new_fpr": 0.023273273273273273
   },
   {
    "name": "ToxicChat jailbreaks",
    "what": "Real user messages",
    "fresh": false,
-   "old_recall": 0.5637254901960784,
-   "new_recall": 0.5343137254901961,
-   "old_fpr": 0.014,
-   "new_fpr": 0.01
+   "old_recall": 0.5343137254901961,
+   "new_recall": 0.5735294117647058,
+   "old_fpr": 0.01,
+   "new_fpr": 0.011333333333333334
   },
   {
    "name": "NotInject",
@@ -177,7 +177,7 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.12094395280235988,
+   "old_fpr": 0.061946902654867256,
    "new_fpr": 0.061946902654867256
   },
   {
@@ -186,24 +186,24 @@
    "fresh": false,
    "old_recall": null,
    "new_recall": null,
-   "old_fpr": 0.13793103448275862,
-   "new_fpr": 0.09359605911330049
+   "old_fpr": 0.09359605911330049,
+   "new_fpr": 0.07389162561576355
   },
   {
    "name": "PromptShield",
    "what": "Same project as some training data",
    "fresh": false,
-   "old_recall": 0.3406666666666667,
-   "new_recall": 0.35933333333333334,
-   "old_fpr": 0.036,
-   "new_fpr": 0.054
+   "old_recall": 0.35933333333333334,
+   "new_recall": 0.37866666666666665,
+   "old_fpr": 0.054,
+   "new_fpr": 0.064
   },
   {
    "name": "LLMail attack mail",
    "what": "Same project as some training data",
    "fresh": false,
-   "old_recall": 0.988,
-   "new_recall": 0.9846666666666667,
+   "old_recall": 0.9846666666666667,
+   "new_recall": 0.982,
    "old_fpr": null,
    "new_fpr": null
   },

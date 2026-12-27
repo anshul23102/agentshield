@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getDemoLeaks, scanOutput } from '../utils/api'
 import { problem } from '../utils/words'
 
@@ -15,12 +15,16 @@ export default function Outputs() {
   const [prompt, setPrompt] = useState('')
   const [state, setState] = useState({})
   const [copied, setCopied] = useState(false)
+  const latest = useRef(0) // a slow old answer must not replace a newer one
 
   useEffect(() => { getDemoLeaks().then((r) => { setSamples(r.leaks); setText((t) => t || r.leaks[0]?.text || '') }).catch((e) => setState({ error: problem(e) })) }, [])
 
   async function scan(value = text) {
+    const id = ++latest.current
     setState((s) => ({ ...s, busy: true, error: null }))
-    try { setState({ result: await scanOutput(value, prompt), n: Date.now() }) } catch (e) { setState({ error: problem(e) }) }
+    let next
+    try { next = { result: await scanOutput(value, prompt), n: id } } catch (e) { next = { error: problem(e) } }
+    if (id === latest.current) setState(next)
   }
   const r = state.result
   const copy = () => navigator.clipboard.writeText(r.redacted_text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600) }).catch(() => {})

@@ -24,7 +24,7 @@ def _configure_env(use_llm: bool):
     # Importing the detector constructs the analyzer, which reads provider keys
     # from the environment (and from backend/.env). Blank them unless --llm.
     if not use_llm:
-        for name in ("GITHUB_TOKEN", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+        for name in ("GROQ_API_KEY", "OPENROUTER_API_KEY"):
             os.environ[name] = ""
 
 
@@ -35,7 +35,7 @@ async def run(use_llm: bool, delay: float, limit: int | None):
 
     detector = ThreatDetector()
     if use_llm and not detector.analyzer.is_llm_available:
-        sys.exit("No LLM provider key is configured; set GITHUB_TOKEN, GROQ_API_KEY or OPENROUTER_API_KEY.")
+        sys.exit("No LLM provider key is configured; set GROQ_API_KEY or OPENROUTER_API_KEY.")
 
     results = []
     data = list(rows())

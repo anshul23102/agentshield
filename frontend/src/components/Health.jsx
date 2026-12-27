@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLive } from '../hooks/useLive'
 import { getStatus } from '../utils/api'
 
-const PROVIDER = { github_models: 'GitHub Models', groq: 'Groq', openrouter: 'OpenRouter' }
+const PROVIDER = { groq: 'Groq', openrouter: 'OpenRouter' }
 
 function judgeState(s) {
   if (!s.llm_available) return ['idle', 'Not set up. Unsure texts are held for a check.']

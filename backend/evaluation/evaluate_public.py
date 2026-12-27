@@ -63,7 +63,7 @@ def main():
     parser.add_argument("--delay", type=float, default=0.0)
     args = parser.parse_args()
     if not args.llm:
-        for name in ("GITHUB_TOKEN", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+        for name in ("GROQ_API_KEY", "OPENROUTER_API_KEY"):
             os.environ[name] = ""
 
     from evaluation import metrics

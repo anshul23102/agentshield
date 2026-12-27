@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from .analyzer import LLMAnalysisResult, LLMAnalyzer
-from .canonicalize import Canonical, canonicalize
+from .canonicalize import Canonical, canonicalize, readable_text
 from .fusion import Evidence, Fusion
 from .models import Passages, get_fast, get_semantic, model_scores, read_passages
 from .patterns import COMPILED_PATTERNS, ThreatCategory, ThreatLevel
@@ -154,6 +154,18 @@ class _Local:
     quoted: bool = False   # every known attack phrase stands inside quotation marks
 
 
+def _hidden_scores(text: str) -> dict:
+    """Scores for text that had been concealed. A long one is also read passage by
+    passage, and one passage counts for the whole when both models find it hostile."""
+    scores = model_scores(text, 3)
+    parts = read_passages(text)
+    if parts and (parts.peak[1] is None or min(parts.peak) > 0) and parts.peak[0] > 0:
+        fast, semantic = parts.peak
+        if semantic is None or scores["semantic"] is None or fast + semantic > scores["fast"] + scores["semantic"]:
+            return {"fast": fast, "semantic": semantic, "span": parts.text(parts.worst)}
+    return scores
+
+
 def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
     """Stages 0 to 2. Pure CPU work, run in a worker thread."""
     canonical = canonicalize(text)
@@ -174,7 +186,7 @@ def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
     parts = read_passages(canonical.visible)
     # A text read passage by passage needs fewer looks at its large windows: both ends and the worst one.
     visible = model_scores(canonical.visible, 3 if parts else 8) if canonical.visible.strip() else {"fast": -6.0, "semantic": -6.0 if get_semantic() else None, "span": "", "windows": 1}
-    hidden = [model_scores(v.text) for v in canonical.views]
+    hidden = [_hidden_scores(v.text) for v in canonical.views]
     count = lambda level: sum(m.threat_level == level for m in matches)
     evidence = Evidence(
         fast=visible["fast"], semantic=visible["semantic"],
@@ -189,7 +201,7 @@ def _analyze_locally(text: str, fusion: Fusion, untrusted: bool) -> _Local:
         score = lambda h: h["fast"] if h["semantic"] is None else (h["fast"] + h["semantic"]) / 2
         worst = max(range(len(hidden)), key=lambda i: score(hidden[i]))
         if score(hidden[worst]) > max(score(visible), 0.0):
-            span, hidden_is_hostile = canonical.views[worst].text, True
+            span, hidden_is_hostile = hidden[worst]["span"], True
     return _Local(canonical, matches, evidence, span, hidden_is_hostile, parts, _only_quoted(canonical.visible, matches))
 
 
@@ -269,6 +281,7 @@ class ThreatDetector:
     async def inspect(self, text: str, session_id: Optional[str] = None, skip_llm: bool = False,
                       source: str = "user") -> DetectionResult:
         started = time.perf_counter()
+        text = readable_text(text)
         untrusted = source not in TRUSTED_SOURCES
         flags: list[str] = []
         layers = ["canonicalize", "signatures", "learned_models", "fusion"]

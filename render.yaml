@@ -12,7 +12,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.11
-      - key: GITHUB_TOKEN
+      - key: GROQ_API_KEY
+        # Optional: turns on the LLM judge. Set it in the Render dashboard.
         sync: false
       - key: AGENTSHIELD_ENV
         # Production mode: a generated admin key is never printed or saved, and no

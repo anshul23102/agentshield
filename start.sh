@@ -16,7 +16,7 @@ python3 -m pip install -r requirements.lock -q
 if [ ! -f ".env" ]; then
   cp .env.example .env
   echo -e "${YELLOW}  Created backend/.env from template."
-  echo -e "     Add your GITHUB_TOKEN for the LLM judge (optional).${RESET}"
+  echo -e "     Add your GROQ_API_KEY for the LLM judge (optional).${RESET}"
 fi
 source .env 2>/dev/null || true
 

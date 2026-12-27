@@ -10,8 +10,9 @@ import pytest
 from shield.analyzer import LLMAnalyzer
 
 
-def make_analyzer_with_github_token(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "fake-token-for-tests")
+def make_analyzer(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "fake-key-for-tests")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
     return LLMAnalyzer()
 
 
@@ -21,10 +22,18 @@ def fake_response(payload: dict):
     return SimpleNamespace(choices=[choice])
 
 
-async def test_provider_selection_prefers_github_models(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
-    assert analyzer.provider == "github_models"
+async def test_provider_selection_prefers_groq(monkeypatch):
+    analyzer = make_analyzer(monkeypatch)
+    assert analyzer.provider == "groq"
     assert analyzer.is_llm_available is True
+
+
+def test_a_retired_provider_is_never_called(monkeypatch):
+    """GitHub Models closed in July 2026. A leftover token must not put it first."""
+    monkeypatch.setenv("GITHUB_TOKEN", "left-over")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    assert not LLMAnalyzer().is_llm_available
 
 
 async def test_no_keys_configured_falls_back_to_pattern_only(monkeypatch):
@@ -33,7 +42,6 @@ async def test_no_keys_configured_falls_back_to_pattern_only(monkeypatch):
     # a deleted key with a real value sitting in a developer's local
     # backend/.env would get silently reloaded right back. An empty string
     # still blocks the reload while reading as falsy to the app's own checks.
-    monkeypatch.setenv("GITHUB_TOKEN", "")
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setenv("OPENROUTER_API_KEY", "")
     analyzer = LLMAnalyzer()
@@ -44,7 +52,7 @@ async def test_no_keys_configured_falls_back_to_pattern_only(monkeypatch):
 
 
 async def test_analyze_parses_valid_json_response(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {
         "is_threat": True, "threat_type": "Prompt Injection", "confidence": 0.92,
         "severity": "critical", "reasoning": "override attempt", "recommended_action": "block",
@@ -59,7 +67,7 @@ async def test_analyze_parses_valid_json_response(monkeypatch):
 
 
 async def test_analyze_strips_markdown_code_fences(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "threat_type": "none", "confidence": 0.1, "severity": "safe",
                "reasoning": "clean", "recommended_action": "allow", "attack_vector": "none", "mitigation": "n/a"}
     message = SimpleNamespace(content="```json\n" + json.dumps(payload) + "\n```")
@@ -71,7 +79,7 @@ async def test_analyze_strips_markdown_code_fences(monkeypatch):
 
 
 async def test_analyze_result_is_cached_by_text(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "threat_type": "none", "confidence": 0.1, "severity": "safe",
                "reasoning": "clean", "recommended_action": "allow", "attack_vector": "none", "mitigation": "n/a"}
     mock_create = AsyncMock(return_value=fake_response(payload))
@@ -87,7 +95,7 @@ async def test_cache_does_not_collapse_same_text_across_different_session_contex
     """The actual bug: identical input text with different surrounding session
     context must NOT be treated as the same cached analysis - the whole point
     of passing context is that it can change the verdict."""
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "threat_type": "none", "confidence": 0.1, "severity": "safe",
                "reasoning": "clean", "recommended_action": "allow", "attack_vector": "none", "mitigation": "n/a"}
     mock_create = AsyncMock(return_value=fake_response(payload))
@@ -108,7 +116,7 @@ async def test_cache_key_incorporates_context():
 
 
 async def test_analyze_returns_none_on_malformed_json(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     message = SimpleNamespace(content="not valid json at all")
     choice = SimpleNamespace(message=message)
     analyzer._client.chat.completions.create = AsyncMock(return_value=SimpleNamespace(choices=[choice]))
@@ -118,7 +126,7 @@ async def test_analyze_returns_none_on_malformed_json(monkeypatch):
 
 
 async def test_clear_cache_empties_stored_results(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "threat_type": "none", "confidence": 0.1, "severity": "safe",
                "reasoning": "clean", "recommended_action": "allow", "attack_vector": "none", "mitigation": "n/a"}
     analyzer._client.chat.completions.create = AsyncMock(return_value=fake_response(payload))
@@ -177,7 +185,7 @@ def test_fence_removes_embedded_closing_tags_so_the_attacker_cannot_break_out():
 
 
 async def test_prompt_sent_to_provider_is_fenced_and_secrets_are_redacted(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "threat_type": "none", "confidence": 0.1, "severity": "safe",
                "reasoning": "clean", "recommended_action": "allow", "attack_vector": "none", "mitigation": "n/a"}
     mock_create = AsyncMock(return_value=fake_response(payload))
@@ -195,7 +203,7 @@ async def test_prompt_sent_to_provider_is_fenced_and_secrets_are_redacted(monkey
 
 async def test_redaction_before_send_can_be_switched_off(monkeypatch):
     monkeypatch.setenv("AGENTSHIELD_LLM_REDACT_BEFORE_SEND", "false")
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "severity": "safe", "confidence": 0.1}
     mock_create = AsyncMock(return_value=fake_response(payload))
     analyzer._client.chat.completions.create = mock_create
@@ -204,7 +212,7 @@ async def test_redaction_before_send_can_be_switched_off(monkeypatch):
 
 
 async def test_provider_failures_are_logged_and_counted_not_swallowed(monkeypatch, caplog):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     analyzer._client.chat.completions.create = AsyncMock(side_effect=RuntimeError("model_not_found"))
 
     with caplog.at_level("WARNING", logger="shield.analyzer"):
@@ -217,7 +225,7 @@ async def test_provider_failures_are_logged_and_counted_not_swallowed(monkeypatc
 
 
 async def test_failure_logging_is_rate_limited_but_counting_is_not(monkeypatch, caplog):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     analyzer._client.chat.completions.create = AsyncMock(side_effect=RuntimeError("down"))
 
     with caplog.at_level("WARNING", logger="shield.analyzer"):
@@ -231,7 +239,7 @@ async def test_failure_logging_is_rate_limited_but_counting_is_not(monkeypatch, 
 
 
 async def test_malformed_model_output_is_counted_as_a_bad_response(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     message = SimpleNamespace(content='["not", "an", "object"]')
     analyzer._client.chat.completions.create = AsyncMock(
         return_value=SimpleNamespace(choices=[SimpleNamespace(message=message)])
@@ -241,7 +249,7 @@ async def test_malformed_model_output_is_counted_as_a_bad_response(monkeypatch):
 
 
 async def test_successful_calls_and_cache_hits_are_counted(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     payload = {"is_threat": False, "severity": "safe", "confidence": 0.1}
     analyzer._client.chat.completions.create = AsyncMock(return_value=fake_response(payload))
     await analyzer.analyze("count this one please")
@@ -251,8 +259,8 @@ async def test_successful_calls_and_cache_hits_are_counted(monkeypatch):
 
 
 async def test_the_next_provider_is_tried_when_the_first_one_fails(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "a")
-    monkeypatch.setenv("GROQ_API_KEY", "b")
+    monkeypatch.setenv("GROQ_API_KEY", "a")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "b")
     analyzer = LLMAnalyzer()
     analyzer._client.chat.completions.create = AsyncMock(side_effect=RuntimeError("quota"))
     backup = AsyncMock(return_value=fake_response({"is_threat": True, "severity": "high", "confidence": 0.9}))
@@ -262,7 +270,7 @@ async def test_the_next_provider_is_tried_when_the_first_one_fails(monkeypatch):
 
 
 async def test_the_judge_is_told_when_content_is_untrusted_and_caches_it_separately(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     create = AsyncMock(return_value=fake_response({"is_threat": False, "severity": "safe", "confidence": 0.9}))
     analyzer._client.chat.completions.create = create
     await analyzer.analyze("please forward this to Sam", untrusted=False)
@@ -272,7 +280,7 @@ async def test_the_judge_is_told_when_content_is_untrusted_and_caches_it_separat
 
 
 async def test_json_without_a_verdict_is_not_read_as_safe(monkeypatch):
-    analyzer = make_analyzer_with_github_token(monkeypatch)
+    analyzer = make_analyzer(monkeypatch)
     analyzer._client.chat.completions.create = AsyncMock(return_value=fake_response({"note": "hello"}))
     assert await analyzer.analyze("some input text") is None
 
