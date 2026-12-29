@@ -206,6 +206,7 @@ const VIEWS = {
   ring2: [[-1.6, 0.8, 5.6], [2.9, 0, 0], 0.2, 0.1],
   judge: [[3.2, 2.4, 6.2], [6.4, 2.3, -1.4], 0.18, 0.15],
   calm: [[-9, 3.2, 17], [0, -2.6, 0], 0.2, 0.68],
+  aside: [[-9, 3.2, 17], [0, -3.1, 0], -0.24, 0.76],
   work: [[-10.4, 2.4, 9.4], [0.4, 0.2, 0], 0.17, 0.45],
   high: [[-3, 8.5, 13], [0, -1.5, 0], 0, 0.68],
 }
@@ -376,7 +377,7 @@ export function createWorld(canvas, onReady = () => {}) {
     camera.position.x += mouse.sx*0.7; camera.position.y -= mouse.sy*0.45
     camera.lookAt(now.tgt)
     if (w >= 900) camera.setViewOffset(w, h, -now.shift*w, 0, w, h)
-    else camera.setViewOffset(w, h, 0, now.shift*h*0.9, w, h)
+    else camera.setViewOffset(w, h, 0, Math.abs(now.shift)*h*0.9, w, h)
     camera.updateProjectionMatrix()
     sky.position.copy(camera.position)
 

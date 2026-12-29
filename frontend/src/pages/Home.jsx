@@ -87,15 +87,15 @@ export default function Home() {
       </section>
 
       <section className="fold" data-view="high">
-        <div className="say wide"><h2>Tested on other people&apos;s data</h2><p className="lead">Public sets that were kept out of training. These scores are for the three rings alone, with the outside judge switched off.</p></div>
+        <div className="say wide"><h2>Tested on other people&apos;s data</h2><p className="lead">Public test sets. The test texts were kept out of training, but some sets come from the same collections as training data, and their scores look better for it. The outside judge was switched off.</p></div>
         <div className="glass pane"><Results /></div>
       </section>
 
-      <section className="fold two honest" data-view="calm">
+      <section className="fold two honest" data-view="aside">
         <div className="say"><h2>What it cannot promise</h2></div>
         <div>
           <p className="lead">No detector stops an attacker who keeps rewriting until something gets through. In one study, researchers broke twelve published defenses that way. That is why the action rules exist, and why your agent should only hold the keys it needs.</p>
-          <p className="lead">It still misses attacks. In long documents it found about four in five planted orders, on web pages only about one in three. It also flags some harmless text that talks about attacks, so let a person look before anything is thrown away.</p>
+          <p className="lead">It still misses attacks. On web pages it found only about one in three planted orders, and a polite request with no attack wording mostly goes unnoticed. It also flags some harmless text that talks about attacks, so let a person look before anything is thrown away.</p>
           <Link className="btn" to="/docs">Connect your agent</Link>
         </div>
       </section>

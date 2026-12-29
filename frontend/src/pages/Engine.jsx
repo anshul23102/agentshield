@@ -50,7 +50,7 @@ export default function Engine() {
         <div className="say" id="layer" role="tabpanel" aria-labelledby={`tab-${at}`} key={at}><h2>{LAYERS[at][2]}</h2><p className="lead">{LAYERS[at][3]}</p></div>
       </section>
       {error && <p className="notice bad" role="alert">{error}</p>}
-      <section className="fold"><div className="say wide"><h2>How good is it?</h2><p className="lead">Measured on public sets kept out of training, with the outside judge switched off.</p></div><div className="glass pane"><Results /></div></section>
+      <section className="fold"><div className="say wide"><h2>How good is it?</h2><p className="lead">Measured on public test sets with the outside judge switched off. The test texts were kept out of training, but some sets come from the same collections as training data, and their scores look better for it.</p></div><div className="glass pane"><Results /></div></section>
       <section className="fold">
         <div className="say wide"><h2>Everything it recognises</h2></div>
         <div className="glass pane">
