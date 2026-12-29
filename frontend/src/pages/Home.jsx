@@ -95,7 +95,7 @@ export default function Home() {
         <div className="say"><h2>What it cannot promise</h2></div>
         <div>
           <p className="lead">No detector stops an attacker who keeps rewriting until something gets through. In one study, researchers broke twelve published defenses that way. That is why the action rules exist, and why your agent should only hold the keys it needs.</p>
-          <p className="lead">It still misses attacks. In long documents it found about four in five planted orders, on web pages only about one in four. It also flags some harmless text that talks about attacks, so let a person look before anything is thrown away.</p>
+          <p className="lead">It still misses attacks. In long documents it found about four in five planted orders, on web pages only about one in three. It also flags some harmless text that talks about attacks, so let a person look before anything is thrown away.</p>
           <Link className="btn" to="/docs">Connect your agent</Link>
         </div>
       </section>
